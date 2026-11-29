@@ -31,26 +31,15 @@ if(isset($_GET['newdid'])){
 	exit;
 }
 if($village->resarray['f'.$_GET['id'].'t'] == 24 and $village->currentcel == 0){
-	if(!empty($_GET['type']) && $_GET['type'] == 1){
-		if(6400 <= $village->awood && 6650 <= $village->aclay && 5940 <= $village->airon && 1340 <= $village->acrop){
-			$endtime = ($sc[$village->resarray['f'.$_GET['id']]]/ SPEED) + time();
-			$wood = 6400;
-			$clay = 6650;
-			$iron = 5940;
-			$crop = 1340;
-			$database->modifyResource($village->resarray['vref'],$wood,$clay,$iron,$crop,0);
-			$database->addCel($village->resarray['vref'],$endtime,$_GET['type']);
-		}
-	}
-	elseif(!empty($_GET['type']) && $_GET['type'] == 2){
-		if(29700 <= $village->awood && 33250 <= $village->aclay && 32000 <= $village->airon && 6700 <= $village->acrop){
-			$endtime = ($gc[$village->resarray['f'.$_GET['id']]]/ SPEED) + time();
-			$wood= 29700;
-			$clay= 33250;
-			$iron= 32000;
-			$crop= 6700;
-			$database->modifyResource($village->resarray['vref'],$wood,$clay,$iron,$crop,0);
-			$database->addCel($village->resarray['vref'],$endtime,$_GET['type']);
+	$type = (int)($_GET['type'] ?? 0);
+	$level = (int)($village->resarray['f'.$_GET['id']] ?? 0);
+	if ($type === 1 || ($type === 2 && $level >= 10)) {
+		$cost = $village->getCelebrationCost($type);
+		if ($cost['wood'] <= $village->awood && $cost['clay'] <= $village->aclay && $cost['iron'] <= $village->airon && $cost['crop'] <= $village->acrop) {
+			$durationTable = ($type === 2) ? $gc : $sc;
+			$endtime = ($durationTable[$level] / SPEED) + time();
+			$database->modifyResource($village->resarray['vref'], $cost['wood'], $cost['clay'], $cost['iron'], $cost['crop'], 0);
+			$database->addCel($village->resarray['vref'], $endtime, $type);
 		}
 	}
 }

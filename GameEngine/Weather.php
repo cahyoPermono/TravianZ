@@ -391,6 +391,23 @@ class Weather {
     }
 
     /**
+     * Multiplier for village celebration costs (Town Hall).
+     */
+    public static function getCelebrationCostMultiplier(): float {
+        if (defined('WEATHER_SYSTEM_ENABLED') && !WEATHER_SYSTEM_ENABLED) {
+            return 1.0;
+        }
+
+        $weather = self::getCurrentWeather();
+        $type = (int)($weather['weather_type'] ?? self::TYPE_CLEAR);
+
+        if ($type === self::TYPE_AURORA) {
+            return 0.80; // Biaya Perayaan Desa -20%
+        }
+        return 1.0;
+    }
+
+    /**
      * Check whether an incoming movement is visible under current weather conditions.
      * Under Karhutla (Wildfire Haze), visibility is reduced by 90%:
      * Hostile attacks/raids only become visible when arrival time <= 10 minutes (600s).

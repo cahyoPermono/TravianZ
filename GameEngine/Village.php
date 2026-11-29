@@ -381,6 +381,35 @@ class Village {
 	}
 
 	/**
+	 * Calculate effective Town Hall celebration resource costs for this village,
+	 * applying active Weather and Ormas multipliers.
+	 *
+	 * @param int $type 1 = Small Celebration, 2 = Great Celebration
+	 * @return array{name:string, wood:int, clay:int, iron:int, crop:int, attri:int, time:int, multiplier:float}
+	 */
+	public function getCelebrationCost(int $type): array {
+		global $cel;
+		$base = $cel[$type] ?? $cel[1];
+		$mult = 1.0;
+		if (class_exists('Weather')) {
+			$mult *= Weather::getCelebrationCostMultiplier();
+		}
+		if (class_exists('Ormas')) {
+			$mult *= Ormas::getCelebrationCostMultiplier((int)$this->wid);
+		}
+		return [
+			'name'       => $base['name'],
+			'wood'       => (int)round($base['wood'] * $mult),
+			'clay'       => (int)round($base['clay'] * $mult),
+			'iron'       => (int)round($base['iron'] * $mult),
+			'crop'       => (int)round($base['crop'] * $mult),
+			'attri'      => (int)$base['attri'],
+			'time'       => (int)$base['time'],
+			'multiplier' => $mult,
+		];
+	}
+
+	/**
 	 * Productia orara adusa de atributul "Resources" al eroului, pentru satul asta.
 	 *
 	 * Regula T4: fiecare punct produce 3 din FIECARE resursa (res_type = 0) sau 10
