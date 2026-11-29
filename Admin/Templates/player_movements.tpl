@@ -22,20 +22,18 @@ global $database, $generator;
 $movMsg = '';
 $movMsgType = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['adm_act']) && $_POST['adm_act'] === 'abort_mov' && $_SESSION['access'] == ADMIN) {
-    if (function_exists('csrf_verify') && !csrf_verify()) {
-        $movMsg = 'Security token invalid (CSRF failure).';
-        $movMsgType = 'error';
+    if (function_exists('csrf_verify')) {
+        csrf_verify();
+    }
+    $abortMid = (int)($_POST['abort_mid'] ?? 0);
+    require_once __DIR__ . '/../../GameEngine/BotAI.php';
+    $res = BotAI::abortMovement($abortMid, true);
+    if ($res['status'] === 'success') {
+        $movMsg = '✅ ' . htmlspecialchars($res['message']);
+        $movMsgType = 'success';
     } else {
-        $abortMid = (int)($_POST['abort_mid'] ?? 0);
-        require_once __DIR__ . '/../../GameEngine/BotAI.php';
-        $res = BotAI::abortMovement($abortMid, true);
-        if ($res['status'] === 'success') {
-            $movMsg = '✅ ' . htmlspecialchars($res['message']);
-            $movMsgType = 'success';
-        } else {
-            $movMsg = '❌ ' . htmlspecialchars($res['message']);
-            $movMsgType = 'error';
-        }
+        $movMsg = '❌ ' . htmlspecialchars($res['message']);
+        $movMsgType = 'error';
     }
 }
 
@@ -447,12 +445,16 @@ $stationedIn = $database->query_return($sqlStationedIn);
                         </td>
                         <?php if ($_SESSION['access'] == ADMIN): ?>
                             <td style="text-align:center;">
-                                <form method="post" style="margin:0;" onsubmit="return confirm('Apakah Anda yakin ingin membatalkan pergerakan ini? Pasukan akan dikembalikan ke desa asal.');">
-                                    <?php if (function_exists('csrf_field')) echo csrf_field(); ?>
-                                    <input type="hidden" name="adm_act" value="abort_mov">
-                                    <input type="hidden" name="abort_mid" value="<?php echo $mv['moveid']; ?>">
-                                    <button type="submit" class="btn-abort" title="Tarik/Batalkan Gerakan">Tarik</button>
-                                </form>
+                                <?php if (in_array($sortType, [3, 4, 8], true)): ?>
+                                    <form method="post" style="margin:0;" onsubmit="return confirm('Apakah Anda yakin ingin membatalkan pergerakan ini? Pasukan akan dikembalikan ke desa asal.');">
+                                        <?php if (function_exists('csrf_field')) echo csrf_field(); ?>
+                                        <input type="hidden" name="adm_act" value="abort_mov">
+                                        <input type="hidden" name="abort_mid" value="<?php echo $mv['moveid']; ?>">
+                                        <button type="submit" class="btn-abort" title="Tarik/Batalkan Gerakan">Tarik</button>
+                                    </form>
+                                <?php else: ?>
+                                    <span style="color:#94a3b8; font-size:11px;">-</span>
+                                <?php endif; ?>
                             </td>
                         <?php endif; ?>
                     </tr>

@@ -6910,11 +6910,13 @@ class BotAI {
             SELECT m.*, 
                    COALESCE(v1.name, 'Desa Bot') as from_name, 
                    COALESCE(v2.name, 'Desa Target') as to_name, 
-                   COALESCE(u1.tribe, 1) as tribe
+                   COALESCE(u1.tribe, 1) as tribe,
+                   COALESCE(u2.tribe, 1) as to_tribe
             FROM " . TB_PREFIX . "movement m
             LEFT JOIN " . TB_PREFIX . "vdata v1 ON m.from = v1.wref
             LEFT JOIN " . TB_PREFIX . "vdata v2 ON m.to = v2.wref
             LEFT JOIN " . TB_PREFIX . "users u1 ON v1.owner = u1.id
+            LEFT JOIN " . TB_PREFIX . "users u2 ON v2.owner = u2.id
             WHERE m.moveid = $moveid AND m.proc = 0
             LIMIT 1
         ");
@@ -6924,9 +6926,10 @@ class BotAI {
         }
 
         $mov = $mRow[0];
-        $fromWid = (int)$mov['from'];
+        $isReturn = ((int)($mov['sort_type'] ?? 0) === 4);
+        $homeWid = $isReturn ? (int)$mov['to'] : (int)$mov['from'];
         $refId = (int)$mov['ref'];
-        $tribe = (int)$mov['tribe'];
+        $tribe = $isReturn ? (int)$mov['to_tribe'] : (int)$mov['tribe'];
 
         // Optionally refund troops from attacks table
         if ($refundTroops && $refId > 0) {
@@ -6946,7 +6949,7 @@ class BotAI {
                     $refunds[] = "hero = 1";
                 }
                 if (!empty($refunds)) {
-                    $database->query("UPDATE " . TB_PREFIX . "units SET " . implode(', ', $refunds) . " WHERE vref = $fromWid");
+                    $database->query("UPDATE " . TB_PREFIX . "units SET " . implode(', ', $refunds) . " WHERE vref = $homeWid");
                 }
             }
         }
@@ -6958,7 +6961,7 @@ class BotAI {
         }
 
         // Clear active conquest order if any for this village
-        self::clearConquestOrder($fromWid);
+        self::clearConquestOrder($homeWid);
 
         return [
             'status' => 'success',
