@@ -163,6 +163,9 @@ $ormasRemain = $isAfflicted ? max(0, (int)($villageOrmas['end_time'] - time())) 
                     <span><?php echo $ormasMeta['icon']; ?></span>
                     <span><b><?php echo htmlspecialchars($ormasMeta['name']); ?></b></span>
                     <span style="font-size:10px; color:#666; font-weight:normal;">(<?php echo htmlspecialchars($ormasMeta['alias']); ?>)</span>
+                    <span style="font-size:10px; padding:1px 6px; border-radius:4px; background:<?php echo $ormasMeta['badge_color']; ?>; color:#fff; font-weight:bold;">
+                        <?php echo htmlspecialchars($ormasMeta['tier_label'] ?? 'Tier 1'); ?>
+                    </span>
                 </div>
                 <div class="ormas-badge">
                     ⏳ Pergi dalam: <span id="ormasTimer"><?php echo sprintf('%02d:%02d:%02d', floor($ormasRemain/3600), floor(($ormasRemain%3600)/60), $ormasRemain%60); ?></span>
@@ -188,10 +191,10 @@ $ormasRemain = $isAfflicted ? max(0, (int)($villageOrmas['end_time'] - time())) 
                         <span class="ormas-cost-text">
                             (<?php
                             $bCost = [];
-                            if ($ormasMeta['bribe']['wood'] > 0) $bCost[] = $ormasMeta['bribe']['wood'] . ' Kayu';
-                            if ($ormasMeta['bribe']['clay'] > 0) $bCost[] = $ormasMeta['bribe']['clay'] . ' Liat';
-                            if ($ormasMeta['bribe']['iron'] > 0) $bCost[] = $ormasMeta['bribe']['iron'] . ' Besi';
-                            if ($ormasMeta['bribe']['crop'] > 0) $bCost[] = $ormasMeta['bribe']['crop'] . ' Gandum';
+                            if ($ormasMeta['bribe']['wood'] > 0) $bCost[] = number_format($ormasMeta['bribe']['wood']) . ' Kayu';
+                            if ($ormasMeta['bribe']['clay'] > 0) $bCost[] = number_format($ormasMeta['bribe']['clay']) . ' Liat';
+                            if ($ormasMeta['bribe']['iron'] > 0) $bCost[] = number_format($ormasMeta['bribe']['iron']) . ' Besi';
+                            if ($ormasMeta['bribe']['crop'] > 0) $bCost[] = number_format($ormasMeta['bribe']['crop']) . ' Gandum';
                             echo implode(', ', $bCost);
                             ?>)
                         </span>
@@ -207,7 +210,7 @@ $ormasRemain = $isAfflicted ? max(0, (int)($villageOrmas['end_time'] - time())) 
                 </form>
             </div>
             <div style="font-size:10px; color:#64748b; margin-top:8px; line-height:1.4;">
-                ⚠️ <b>Peringatan Razia:</b> Jika pasukan Anda pas-pasan, ormas akan melawan balik (terjadi tawuran berisiko korban prajurit & pemalakan lumbung!). Siagakan <b>minimal 160% pasukan</b> untuk menjamin kemenangan mutlak tanpa korban.
+                ⚠️ <b>Peringatan Taktis:</b> Syarat pasukan &amp; upeti menyesuaikan populasi serta kekuatan garnisun desa. Razia memberi kekebalan <b>1 hari</b> (dan tetap berisiko korban di Tier 2/3 atau saat pasukan pas-pasan; jika gagal, ormas mengamuk &amp; naik Tier!). Bayar damai memberi kekebalan penuh <b>3 hari</b>.
             </div>
         </div>
 

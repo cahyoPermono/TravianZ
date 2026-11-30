@@ -38,8 +38,8 @@ if ($wid > 0 && $owner === (int)$session->uid) {
         $plague = Plague::getVillagePlague($wid);
         $isQ = !empty($plague['quarantine']);
         $_SESSION['weather_plague_msg'] = $isQ 
-            ? 'Desa berhasil dikarantina! Pasar dan gerbang desa ditutup sementara untuk mencegah penularan wabah.' 
-            : 'Karantina telah dicabut! Warga dan pedagang kembali leluasa beraktivitas.';
+            ? 'Desa berhasil dikarantina! Pasar luar ditutup & produksi melambat -15%, namun eskalasi serta penularan wabah ke desa lain dihentikan.' 
+            : 'Karantina telah dicabut! Warga dan pedagang kembali beraktivitas, namun waspadai risiko penularan & kenaikan level wabah.';
         $_SESSION['weather_plague_type'] = 'info';
     } elseif ($action === 'ormas_bribe') {
         $res = Ormas::bribeOrmas($wid, (int)$session->uid);

@@ -970,6 +970,15 @@ class Battle {
         $end
     );
 
+    if (class_exists('Plague') && !empty($DefenderWref) && (int)$DefenderWref > 0
+        && is_array($result['casualties_attacker'] ?? null)
+        && is_array($result['casualties_defender'] ?? null)) {
+        $totalCasualties = (int)array_sum($result['casualties_attacker']) + (int)array_sum($result['casualties_defender']);
+        if ($totalCasualties >= 500) {
+            Plague::evaluateBattlePestilence((int)$DefenderWref, $totalCasualties);
+        }
+    }
+
     return $result;
 }
 

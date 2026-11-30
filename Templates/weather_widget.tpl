@@ -27,9 +27,12 @@ $flashMsg = $_SESSION['weather_plague_msg'] ?? null;
 $flashType = $_SESSION['weather_plague_type'] ?? 'info';
 unset($_SESSION['weather_plague_msg'], $_SESSION['weather_plague_type']);
 
-// Herbal cost (Nusantara gets discount)
+// Herbal cost (dynamic based on pop, severity, and Nusantara 50% discount)
 $userTribe = (int)($session->tribe ?? 0);
-$herbCost = ($userTribe === 10) ? 75 : 150;
+$herbCost = $isPlagued ? Plague::getHerbalCost($vid, (int)($session->uid ?? 0)) : (($userTribe === 10) ? 75 : 150);
+$plagueSeverity = $isPlagued ? max(1, min(3, (int)($villagePlague['severity'] ?? 1))) : 0;
+$lastMedAt = $isPlagued ? (int)($villagePlague['last_medicine_at'] ?? 0) : 0;
+$medCooldownRemain = ($lastMedAt > 0) ? max(0, 3600 - (time() - $lastMedAt)) : 0;
 ?>
 
 <style>
@@ -189,6 +192,9 @@ div.village2 h1 {
                 <div class="wp-plague-title">
                     <span><?php echo $plagueMeta['icon']; ?></span>
                     <span>PERINGATAN WABAH: <?php echo $plagueMeta['name']; ?>!</span>
+                    <span style="background:<?php echo $plagueMeta['color'] ?? '#cf1322'; ?>; color:#fff; font-size:10px; padding:1px 5px; border-radius:4px; margin-left:4px;">
+                        Level <?php echo $plagueSeverity; ?>/3
+                    </span>
                     <?php if ($isQuarantine): ?>
                         <span style="color:#d4380d; font-size:10px; margin-left:5px;">[DESA TERKARANTINA]</span>
                     <?php endif; ?>
@@ -199,17 +205,25 @@ div.village2 h1 {
             </div>
             <div class="wp-desc" style="color: #7d2600;">
                 <?php echo $plagueMeta['desc']; ?>
+                <?php if ($isQuarantine): ?>
+                    <br/><span style="color:#ad4e00; font-weight:bold;">🛡️ Karantina Aktif: Eskalasi &amp; penularan wabah dihentikan (Produksi -15% tambahan, pasar luar ditutup).</span>
+                <?php else: ?>
+                    <br/><span style="color:#a8071a;">⚠️ Tanpa karantina, wabah dapat naik level tiap 3 jam dan menular ke desa lain!</span>
+                <?php endif; ?>
             </div>
             <div class="wp-effects" style="margin-bottom: 8px;">
                 <?php foreach ($plagueMeta['effects'] as $eff): ?>
                     <span class="wp-effect-tag" style="background:#fff2e8; border-color:#ffbb96; color:#a8071a;"><?php echo $eff; ?></span>
                 <?php endforeach; ?>
             </div>
-            <div style="display:flex; gap:8px; align-items:center; margin-top:6px;">
-                <a href="village_action.php?action=cure_plague" class="wp-btn" title="Gunakan ramuan jamu untuk menyembuhkan seluruh desa seketika">
-                    🌿 Racik Jamu Tradisional & Obat Tabib (<?php echo $herbCost; ?> Kayu/Liat/Besi/Gandum<?php echo ($userTribe == 10) ? ' - Diskon 50% Nusantara!' : ''; ?>)
+            <div style="display:flex; gap:8px; align-items:center; margin-top:6px; flex-wrap:wrap;">
+                <a href="village_action.php?action=cure_plague" class="wp-btn" title="Memangkas sisa durasi wabah &amp; menurunkan level keparahan (Cooldown 1 jam)">
+                    🌿 Racik Jamu Tradisional (<?php echo number_format($herbCost); ?> Res<?php echo ($userTribe == 10) ? ' - Diskon 50% Nusantara!' : ''; ?>)
+                    <?php if ($medCooldownRemain > 0): ?>
+                        — ⏳ Tunggu <?php echo (int)ceil($medCooldownRemain / 60); ?>m
+                    <?php endif; ?>
                 </a>
-                <a href="village_action.php?action=toggle_quarantine" class="wp-btn wp-btn-quarantine" title="Karantina menutup perdagangan keluar untuk mencegah penularan">
+                <a href="village_action.php?action=toggle_quarantine" class="wp-btn wp-btn-quarantine" title="Karantina menutup perdagangan keluar &amp; menghentikan penularan/eskalasi (-15% produksi tambahan)">
                     🛡️ <?php echo $isQuarantine ? 'Buka Pintu Karantina' : 'Terapkan Karantina Wilayah'; ?>
                 </a>
             </div>

@@ -166,7 +166,8 @@ class Ormas {
     /**
      * Dispatch an Ormas to visit a village.
      */
-    public static function dispatchOrmas(int $vref, int $ormasType, ?int $duration = null): bool {
+    public static function dispatchOrmas(int $vref, int $ormasType, ?int $duration = null, ?int $severity = null): bool {
+        global $database;
         self::ensureTable();
         $db = self::db();
         if (!$db || $vref <= 0) return false;
@@ -186,11 +187,59 @@ class Ormas {
             }
         }
 
+        if ($severity === null || $severity < 1 || $severity > 3) {
+            $pop = 0;
+            if (isset($database)) {
+                $vRes = $database->query_return("SELECT pop FROM " . TB_PREFIX . "vdata WHERE wref = " . (int)$vref . " LIMIT 1");
+                if (!empty($vRes[0]['pop'])) {
+                    $pop = (int)$vRes[0]['pop'];
+                }
+            }
+            $sRoll = mt_rand(1, 100);
+            if ($pop >= 600) {
+                $severity = ($sRoll <= 25) ? 1 : (($sRoll <= 70) ? 2 : 3);
+            } elseif ($pop >= 250) {
+                $severity = ($sRoll <= 60) ? 1 : 2;
+            } else {
+                $severity = 1;
+            }
+        }
+
         $endTime = $now + $duration;
         $q = "INSERT INTO `" . TB_PREFIX . "village_ormas` (`vref`, `ormas_type`, `severity`, `start_time`, `end_time`, `cooldown_until`, `demands`, `created_at`)
-              VALUES ($vref, $ormasType, 1, $now, $endTime, 0, '', $now)
-              ON DUPLICATE KEY UPDATE `ormas_type` = $ormasType, `severity` = 1, `start_time` = $now, `end_time` = $endTime, `cooldown_until` = 0;";
-        return (bool)@mysqli_query($db, $q);
+              VALUES ($vref, $ormasType, $severity, $now, $endTime, 0, '', $now)
+              ON DUPLICATE KEY UPDATE `ormas_type` = $ormasType, `severity` = $severity, `start_time` = $now, `end_time` = $endTime, `cooldown_until` = 0;";
+        $ok = (bool)@mysqli_query($db, $q);
+
+        if ($ok && isset($database)) {
+            $vRow = $database->query_return("SELECT owner, name FROM " . TB_PREFIX . "vdata WHERE wref = " . (int)$vref . " LIMIT 1");
+            if (!empty($vRow[0]['owner']) && (int)$vRow[0]['owner'] > 0) {
+                $ownerUid = (int)$vRow[0]['owner'];
+                $vName = (string)($vRow[0]['name'] ?? "Desa #$vref");
+                $info = self::getOrmasInfo($ormasType, $vref);
+                $durHrs = round($duration / 3600, 1);
+                $effText = implode("\n- ", $info['effects'] ?? []);
+                $reportBody = "Desa {$vName} kedatangan {$info['name']} ({$info['tier_label']}).\n"
+                    . "Perkiraan durasi pendudukan: {$durHrs} jam.\n\n"
+                    . "Dampak aktif di desa:\n- {$effText}\n\n"
+                    . "Segera buka desa Anda untuk membayar uang damai (kebal 3 hari) atau kerahkan pasukan untuk razia (kebal 1 hari).";
+                self::sendReport($ownerUid, $vref, "🚨 Ormas Datang di {$vName}: {$info['name']}", $reportBody);
+            }
+        }
+
+        return $ok;
+    }
+
+    /**
+     * Send an in-game report notice (type 28) to the village owner.
+     */
+    private static function sendReport(int $uid, int $vref, string $topic, string $body): void {
+        global $database;
+        if ($uid <= 0 || !isset($database) || !method_exists($database, 'addNotice')) {
+            return;
+        }
+        $payload = http_build_query(['message' => $body]);
+        @$database->addNotice($uid, $vref, 0, 28, $topic, $payload, time());
     }
 
     /**
@@ -216,36 +265,78 @@ class Ormas {
     }
 
     /**
+     * Helper to count total standing combat troops in a village.
+     */
+    private static function getStandingTroopsCount(int $vref): int {
+        global $database;
+        if ($vref <= 0 || !isset($database)) return 0;
+
+        $unitCols = [];
+        for ($i = 1; $i <= 100; $i++) {
+            $unitCols[] = "u" . $i;
+        }
+        $colsSum = implode(' + ', $unitCols);
+        $res = $database->query_return("SELECT ($colsSum) AS total_troops FROM " . TB_PREFIX . "units WHERE vref = " . (int)$vref);
+        return (!empty($res) && isset($res[0]['total_troops'])) ? (int)$res[0]['total_troops'] : 0;
+    }
+
+    /**
      * Get rich metadata, lore, debuffs, and dismissal requirements.
-     * If $vref is provided, scales minimum required troops with village population.
+     * If $vref is provided, dynamically scales bribe & minimum troops with village population, standing army, and Ormas severity.
      */
     public static function getOrmasInfo(?int $type = null, ?int $vref = null): array {
         global $database;
-        $popBonus = 0;
         $pop = 0;
+        $standingTroops = 0;
+        $severity = 1;
+
         if ($vref !== null && $vref > 0 && isset($database)) {
             $vRes = $database->query_return("SELECT pop FROM " . TB_PREFIX . "vdata WHERE wref = " . (int)$vref . " LIMIT 1");
             if (!empty($vRes[0]['pop'])) {
                 $pop = (int)$vRes[0]['pop'];
-                $popBonus = (int)floor($pop / 25);
+            }
+            $standingTroops = self::getStandingTroopsCount($vref);
+            $activeOrmas = self::getVillageOrmas($vref);
+            if ($activeOrmas && isset($activeOrmas['severity'])) {
+                $severity = max(1, min(3, (int)$activeOrmas['severity']));
             }
         }
+
+        // Dynamic troop requirement scaling: pop + 12% of standing garrison (capped at +1500), multiplied by severity
+        $popTroopBonus = (int)floor($pop * 0.35);
+        $armyTroopBonus = min(1500, (int)floor($standingTroops * 0.12));
+        $sevTroopMult = ($severity === 3) ? 2.4 : (($severity === 2) ? 1.6 : 1.0);
+
+        // Dynamic bribe scaling: 1 + (pop / 120), multiplied by severity
+        $sevBribeMult = ($severity === 3) ? 2.75 : (($severity === 2) ? 1.75 : 1.0);
+        $bribeScale = ($vref !== null && $pop > 0) ? ((1.0 + ($pop / 120.0)) * $sevBribeMult) : 1.0;
 
         $basePP = 15;
         $baseBanser = 20;
         $baseHerkules = 25;
         $baseSetempat = 10;
 
-        $reqPP = $basePP + $popBonus;
-        $reqBanser = $baseBanser + $popBonus;
-        $reqHerkules = $baseHerkules + $popBonus;
-        $reqSetempat = $baseSetempat + $popBonus;
+        $reqPP = (int)round(($basePP + $popTroopBonus + $armyTroopBonus) * $sevTroopMult);
+        $reqBanser = (int)round(($baseBanser + $popTroopBonus + $armyTroopBonus) * $sevTroopMult);
+        $reqHerkules = (int)round(($baseHerkules + $popTroopBonus + $armyTroopBonus) * $sevTroopMult);
+        $reqSetempat = (int)round(($baseSetempat + $popTroopBonus + $armyTroopBonus) * $sevTroopMult);
 
-        $popSuffix = ($pop > 0) ? " [Pop {$pop}]" : "";
+        $tierLabels = [
+            1 => 'Tier 1: Preman Lokal',
+            2 => 'Tier 2: Ormas Cabang',
+            3 => 'Tier 3: Bos Kartel'
+        ];
+        $tierLabel = $tierLabels[$severity] ?? $tierLabels[1];
+        $popSuffix = ($pop > 0) ? " [Pop {$pop} | {$tierLabel}]" : "";
+
+        $prodPenaltyExtra = ($severity - 1) * 10; // +0%, +10%, +20%
+        $banserCropPerHr = ($vref !== null && $pop > 0) ? max(40, (int)round($pop * 0.40 * $severity)) : (40 * $severity);
 
         $info = [
             self::TYPE_PP => [
                 'id' => self::TYPE_PP,
+                'severity' => $severity,
+                'tier_label' => $tierLabel,
                 'name' => 'Pemuda Pancasila',
                 'alias' => 'Pungli Loreng Jeruk',
                 'icon' => '🍊',
@@ -254,23 +345,25 @@ class Ormas {
                 'border_color' => '#fa541c',
                 'desc' => 'Mendatangi desa membawa map proposal pembangunan posko darurat serta memungut jatah parkir liar di gerbang desa.',
                 'effects' => [
-                    '🪵 Produksi Kayu -25%',
-                    '🧱 Produksi Tanah Liat -25%',
-                    '🌾 Pungli Gandum -15%',
-                    '🔨 Pembangunan Gedung Melambat +20%'
+                    '🪵 Produksi Kayu -' . (25 + $prodPenaltyExtra) . '%',
+                    '🧱 Produksi Tanah Liat -' . (25 + $prodPenaltyExtra) . '%',
+                    '🌾 Pungli Gandum -' . (15 + $prodPenaltyExtra) . '%',
+                    '🔨 Pembangunan Gedung Melambat +' . (20 + ($severity - 1) * 15) . '%'
                 ],
                 'bribe' => [
-                    'wood' => 300,
-                    'clay' => 300,
+                    'wood' => (int)round(300 * $bribeScale),
+                    'clay' => (int)round(300 * $bribeScale),
                     'iron' => 0,
-                    'crop' => 200,
+                    'crop' => (int)round(200 * $bribeScale),
                     'label' => 'Uang Proposal Posko'
                 ],
                 'min_troops_fight' => $reqPP,
-                'fight_label' => "Gerebek & Bubarkan Posko (Min. {$reqPP} Prajurit)" . $popSuffix
+                'fight_label' => "Gerebek & Bubarkan Posko (Min. " . number_format($reqPP) . " Prajurit)" . $popSuffix
             ],
             self::TYPE_BANSER => [
                 'id' => self::TYPE_BANSER,
+                'severity' => $severity,
+                'tier_label' => $tierLabel,
                 'name' => 'Banser Pencari Rawon di Kondangan',
                 'alias' => 'Pemburu Prasmanan Kondangan',
                 'icon' => '🍲',
@@ -279,22 +372,24 @@ class Ormas {
                 'border_color' => '#52c41a',
                 'desc' => 'Nongkrong beramai-ramai di balai desa, menghabiskan seluruh persediaan rawon prasmanan dan nasi kebuli milik warga.',
                 'effects' => [
-                    '🌾 Konsumsi Gandum Extra +40 / jam (Makan Rawon)',
-                    '🏛️ Poin Budaya (CP) -30% (Suasana Gaduh)',
-                    '🍷 Biaya Pesta Balai Desa +50%'
+                    '🌾 Konsumsi Gandum Extra +' . number_format($banserCropPerHr) . ' / jam (Makan Rawon)',
+                    '🏛️ Poin Budaya (CP) -' . (30 + ($severity - 1) * 10) . '% (Suasana Gaduh)',
+                    '🍷 Biaya Pesta Balai Desa +' . (50 + ($severity - 1) * 25) . '%'
                 ],
                 'bribe' => [
                     'wood' => 0,
                     'clay' => 0,
                     'iron' => 0,
-                    'crop' => 800,
-                    'label' => 'Bungkuskan 10 Panci Rawon'
+                    'crop' => (int)round(800 * $bribeScale),
+                    'label' => 'Bungkuskan ' . (10 * $severity) . ' Panci Rawon'
                 ],
                 'min_troops_fight' => $reqBanser,
-                'fight_label' => "Bubarkan Kongkow Prasmanan (Min. {$reqBanser} Prajurit)" . $popSuffix
+                'fight_label' => "Bubarkan Kongkow Prasmanan (Min. " . number_format($reqBanser) . " Prajurit)" . $popSuffix
             ],
             self::TYPE_HERKULES => [
                 'id' => self::TYPE_HERKULES,
+                'severity' => $severity,
+                'tier_label' => $tierLabel,
                 'name' => 'Komplotan Herkules',
                 'alias' => 'Penguasa Lapak & Pasar',
                 'icon' => '💪',
@@ -303,23 +398,25 @@ class Ormas {
                 'border_color' => '#9254de',
                 'desc' => 'Preman kekar menduduki pasar desa dan memungut retribusi liar dari setiap pedagang dan karavan yang lewat.',
                 'effects' => [
-                    '🐎 Kecepatan Pedagang -35% (Jalur Dipalak)',
-                    '⛓️ Produksi Tambang Besi -25%',
-                    '🪵 Produksi Kayu -25%',
-                    '🎒 Kapasitas Jarahan Raid -15%'
+                    '🐎 Kecepatan Pedagang -' . (35 + ($severity - 1) * 10) . '% (Jalur Dipalak)',
+                    '⛓️ Produksi Tambang Besi -' . (25 + $prodPenaltyExtra) . '%',
+                    '🪵 Produksi Kayu -' . (25 + $prodPenaltyExtra) . '%',
+                    '🎒 Kapasitas Jarahan Raid -' . (15 + ($severity - 1) * 10) . '%'
                 ],
                 'bribe' => [
-                    'wood' => 400,
+                    'wood' => (int)round(400 * $bribeScale),
                     'clay' => 0,
-                    'iron' => 400,
-                    'crop' => 300,
+                    'iron' => (int)round(400 * $bribeScale),
+                    'crop' => (int)round(300 * $bribeScale),
                     'label' => 'Uang Setoran Lapak Pasar'
                 ],
                 'min_troops_fight' => $reqHerkules,
-                'fight_label' => "Adu Mekanik Bersenjata (Min. {$reqHerkules} Prajurit)" . $popSuffix
+                'fight_label' => "Adu Mekanik Bersenjata (Min. " . number_format($reqHerkules) . " Prajurit)" . $popSuffix
             ],
             self::TYPE_SETEMPAT => [
                 'id' => self::TYPE_SETEMPAT,
+                'severity' => $severity,
+                'tier_label' => $tierLabel,
                 'name' => 'Ormas Setempat',
                 'alias' => 'Jatah Keamanan Kamling',
                 'icon' => '☕',
@@ -328,18 +425,18 @@ class Ormas {
                 'border_color' => '#faad14',
                 'desc' => 'Mondar-mandir berseragam kumal meminta jatah bulanan uang rokok dan kopi harian kepada warga desa.',
                 'effects' => [
-                    '📉 Seluruh Produksi Sumber Daya -15%',
-                    '⚔️ Nilai Serangan Pasukan -10% (Moral Turun)'
+                    '📉 Seluruh Produksi Sumber Daya -' . (15 + $prodPenaltyExtra) . '%',
+                    '⚔️ Nilai Serangan Pasukan -' . (10 + ($severity - 1) * 5) . '% (Moral Turun)'
                 ],
                 'bribe' => [
-                    'wood' => 150,
-                    'clay' => 150,
-                    'iron' => 150,
-                    'crop' => 150,
+                    'wood' => (int)round(150 * $bribeScale),
+                    'clay' => (int)round(150 * $bribeScale),
+                    'iron' => (int)round(150 * $bribeScale),
+                    'crop' => (int)round(150 * $bribeScale),
                     'label' => 'Uang Kopi & Rokok Kampung'
                 ],
                 'min_troops_fight' => $reqSetempat,
-                'fight_label' => "Usir Preman Kampung (Min. {$reqSetempat} Prajurit)" . $popSuffix
+                'fight_label' => "Usir Preman Kampung (Min. " . number_format($reqSetempat) . " Prajurit)" . $popSuffix
             ],
         ];
 
@@ -358,21 +455,24 @@ class Ormas {
         if (!$ormas) return 1.0;
 
         $type = (int)($ormas['ormas_type'] ?? 0);
+        $severity = max(1, min(3, (int)($ormas['severity'] ?? 1)));
+        $extraPenalty = ($severity - 1) * 0.10;
+
         switch ($type) {
             case self::TYPE_PP:
-                if ($resType === 'wood' || $resType === 'clay') return 0.75;
-                if ($resType === 'crop') return 0.85;
+                if ($resType === 'wood' || $resType === 'clay') return max(0.35, 0.75 - $extraPenalty);
+                if ($resType === 'crop') return max(0.45, 0.85 - $extraPenalty);
                 return 1.0;
 
             case self::TYPE_BANSER:
                 return 1.0;
 
             case self::TYPE_HERKULES:
-                if ($resType === 'iron' || $resType === 'wood') return 0.75;
+                if ($resType === 'iron' || $resType === 'wood') return max(0.35, 0.75 - $extraPenalty);
                 return 1.0;
 
             case self::TYPE_SETEMPAT:
-                return 0.85; // All resources -15%
+                return max(0.45, 0.85 - $extraPenalty); // All resources -15% / -25% / -35%
 
             default:
                 return 1.0;
@@ -381,14 +481,27 @@ class Ormas {
 
     /**
      * Extra crop consumed per hour (e.g. Banser makan rawon).
+     * Scales with village population & severity when village exists in vdata.
      */
     public static function getExtraCropUpkeep(int $vref): int {
+        global $database;
         $ormas = self::getVillageOrmas($vref);
         if (!$ormas) return 0;
 
         $type = (int)($ormas['ormas_type'] ?? 0);
         if ($type === self::TYPE_BANSER) {
-            return 40; // 40 gandum/jam ludes dimakan
+            $severity = max(1, min(3, (int)($ormas['severity'] ?? 1)));
+            $pop = 0;
+            if (isset($database)) {
+                $vRes = $database->query_return("SELECT pop FROM " . TB_PREFIX . "vdata WHERE wref = " . (int)$vref . " LIMIT 1");
+                if (!empty($vRes[0]['pop'])) {
+                    $pop = (int)$vRes[0]['pop'];
+                }
+            }
+            if ($pop > 0) {
+                return max(40, (int)round($pop * 0.40 * $severity));
+            }
+            return 40 * $severity;
         }
         return 0;
     }
@@ -402,7 +515,8 @@ class Ormas {
 
         $type = (int)($ormas['ormas_type'] ?? 0);
         if ($type === self::TYPE_HERKULES) {
-            return 0.65; // Pedagang diperlambat 35% karena dipalak
+            $severity = max(1, min(3, (int)($ormas['severity'] ?? 1)));
+            return max(0.35, 0.65 - (($severity - 1) * 0.10));
         }
         return 1.0;
     }
@@ -416,7 +530,8 @@ class Ormas {
 
         $type = (int)($ormas['ormas_type'] ?? 0);
         if ($type === self::TYPE_PP) {
-            return 1.20; // Pembangunan 20% lebih lama karena tukang diganggu
+            $severity = max(1, min(3, (int)($ormas['severity'] ?? 1)));
+            return 1.20 + (($severity - 1) * 0.15);
         }
         return 1.0;
     }
@@ -430,7 +545,8 @@ class Ormas {
 
         $type = (int)($ormas['ormas_type'] ?? 0);
         if ($type === self::TYPE_HERKULES) {
-            return 0.85; // Jarahan dipotong preman 15%
+            $severity = max(1, min(3, (int)($ormas['severity'] ?? 1)));
+            return max(0.50, 0.85 - (($severity - 1) * 0.10));
         }
         return 1.0;
     }
@@ -444,7 +560,8 @@ class Ormas {
 
         $type = (int)($ormas['ormas_type'] ?? 0);
         if ($type === self::TYPE_SETEMPAT) {
-            return 0.90; // Moral turun, serangan -10%
+            $severity = max(1, min(3, (int)($ormas['severity'] ?? 1)));
+            return max(0.70, 0.90 - (($severity - 1) * 0.05));
         }
         return 1.0;
     }
@@ -458,7 +575,8 @@ class Ormas {
 
         $type = (int)($ormas['ormas_type'] ?? 0);
         if ($type === self::TYPE_BANSER) {
-            return 0.70; // CP -30%
+            $severity = max(1, min(3, (int)($ormas['severity'] ?? 1)));
+            return max(0.40, 0.70 - (($severity - 1) * 0.10));
         }
         return 1.0;
     }
@@ -472,7 +590,8 @@ class Ormas {
 
         $type = (int)($ormas['ormas_type'] ?? 0);
         if ($type === self::TYPE_BANSER) {
-            return 1.50; // Biaya pesta +50%
+            $severity = max(1, min(3, (int)($ormas['severity'] ?? 1)));
+            return 1.50 + (($severity - 1) * 0.25);
         }
         return 1.0;
     }
@@ -488,7 +607,7 @@ class Ormas {
         }
 
         $type = (int)$ormas['ormas_type'];
-        $info = self::getOrmasInfo($type);
+        $info = self::getOrmasInfo($type, $vref);
         $bribe = $info['bribe'];
 
         // Check resources in village
@@ -503,31 +622,51 @@ class Ormas {
             return ['success' => false, 'message' => 'Sumber daya desa tidak cukup untuk memenuhi tuntutan ' . $info['name'] . '!'];
         }
 
-        // Deduct resources
-        $database->modifyResource($vref, -$bribe['wood'], -$bribe['clay'], -$bribe['iron'], -$bribe['crop'], 0);
-        self::dismissOrmas($vref);
+        // Deduct resources (mode 0 = subtract)
+        $database->modifyResource($vref, $bribe['wood'], $bribe['clay'], $bribe['iron'], $bribe['crop'], 0);
+        self::dismissOrmas($vref); // 3-day full immunity
+
+        $paidParts = [];
+        if ($bribe['wood'] > 0) $paidParts[] = number_format($bribe['wood']) . ' Kayu';
+        if ($bribe['clay'] > 0) $paidParts[] = number_format($bribe['clay']) . ' Liat';
+        if ($bribe['iron'] > 0) $paidParts[] = number_format($bribe['iron']) . ' Besi';
+        if ($bribe['crop'] > 0) $paidParts[] = number_format($bribe['crop']) . ' Gandum';
+        $paidStr = implode(', ', $paidParts);
+
+        $vNameRow = $database->query_return("SELECT name FROM " . TB_PREFIX . "vdata WHERE wref = $vref LIMIT 1");
+        $vName = !empty($vNameRow[0]['name']) ? (string)$vNameRow[0]['name'] : "Desa #$vref";
+        self::sendReport(
+            $uid,
+            $vref,
+            "💰 Uang Damai Ormas Dibayarkan ({$vName})",
+            "Anda membayar tuntutan {$info['name']} ({$info['tier_label']}) di {$vName}.\n"
+            . "Rincian biaya: {$paidStr}.\n"
+            . "Ormas membubarkan diri dan desa Anda kebal penuh selama 3 hari ke depan."
+        );
 
         return [
             'success' => true,
-            'message' => 'Uang damai/sumbangan proposal berhasil diserahkan. ' . $info['name'] . ' telah membubarkan diri! Desa Anda kini aman dan kebal dari ormas selama 3 hari ke depan.'
+            'message' => 'Uang damai (' . $paidStr . ') berhasil diserahkan kepada ' . $info['name'] . '. Mereka membubarkan diri dan desa Anda kebal penuh selama 3 hari ke depan.'
         ];
     }
 
     /**
-     * Deduct casualties from standing troops in village units table.
+     * Deduct casualties from standing troops in village units table and return total + unit breakdown.
+     * @return array{total:int, text:string}
      */
-    private static function deductCasualties(int $vref, int $count): int {
+    private static function deductCasualtiesWithBreakdown(int $vref, int $count): array {
         global $database;
-        if ($count <= 0) return 0;
+        if ($count <= 0) return ['total' => 0, 'text' => ''];
 
         $res = $database->query_return("SELECT * FROM " . TB_PREFIX . "units WHERE vref = $vref LIMIT 1");
-        if (empty($res[0])) return 0;
+        if (empty($res[0])) return ['total' => 0, 'text' => ''];
 
         $uRow = $res[0];
         $deductedTotal = 0;
         $modUnits = [];
         $modAmounts = [];
         $modModes = [];
+        $breakdownParts = [];
 
         // Deduct from regular combat units u1..u100
         for ($i = 1; $i <= 100; $i++) {
@@ -540,6 +679,8 @@ class Ormas {
                     $modAmounts[] = $take;
                     $modModes[] = 0; // subtract
                     $deductedTotal += $take;
+                    $uName = defined('U' . $i) ? constant('U' . $i) : ('Unit #' . $i);
+                    $breakdownParts[] = number_format($take) . ' ' . $uName;
                     if ($deductedTotal >= $count) {
                         break;
                     }
@@ -550,12 +691,16 @@ class Ormas {
         if (!empty($modUnits)) {
             $database->modifyUnit($vref, $modUnits, $modAmounts, $modModes);
         }
-        return $deductedTotal;
+        return [
+            'total' => $deductedTotal,
+            'text' => implode(', ', $breakdownParts)
+        ];
     }
 
     /**
      * Player mobilizes standing village troops to fight and expel the Ormas.
-     * Incorporates dynamic population scaling, brawl casualty risk, and retaliation if force is marginal.
+     * Incorporates dynamic population + army scaling, tier severity, brawl casualty risk,
+     * escalation on failure, and shorter immunity (1 day) compared to bribing (3 days).
      */
     public static function fightOrmas(int $vref, int $uid): array {
         global $database;
@@ -565,80 +710,132 @@ class Ormas {
         }
 
         $type = (int)$ormas['ormas_type'];
+        $severity = max(1, min(3, (int)($ormas['severity'] ?? 1)));
         $info = self::getOrmasInfo($type, $vref);
         $minTroops = (int)$info['min_troops_fight'];
 
-        // Get village population and current resources
-        $vRes = $database->query_return("SELECT pop, wood, clay, iron, crop FROM " . TB_PREFIX . "vdata WHERE wref = $vref LIMIT 1");
-        $vdata = !empty($vRes[0]) ? $vRes[0] : ['pop' => 0, 'wood' => 0, 'clay' => 0, 'iron' => 0, 'crop' => 0];
-        $pop = (int)($vdata['pop'] ?? 0);
+        // Get village name, population, and current resources
+        $vRes = $database->query_return("SELECT name, pop, wood, clay, iron, crop FROM " . TB_PREFIX . "vdata WHERE wref = $vref LIMIT 1");
+        $vdata = !empty($vRes[0]) ? $vRes[0] : ['name' => "Desa #$vref", 'pop' => 0, 'wood' => 0, 'clay' => 0, 'iron' => 0, 'crop' => 0];
+        $vName = (string)($vdata['name'] ?? "Desa #$vref");
 
-        // Calculate total combat troops in village
-        $unitCols = [];
-        for ($i = 1; $i <= 100; $i++) {
-            $unitCols[] = "u" . $i;
-        }
-        $colsSum = implode(' + ', $unitCols);
-        $res = $database->query_return("SELECT ($colsSum) AS total_troops FROM " . TB_PREFIX . "units WHERE vref = $vref");
-        $totalTroops = (!empty($res) && isset($res[0]['total_troops'])) ? (int)$res[0]['total_troops'] : 0;
+        $totalTroops = self::getStandingTroopsCount($vref);
 
         if ($totalTroops < $minTroops) {
             return [
                 'success' => false,
-                'message' => 'Pasukan Anda terlalu sedikit! Rombongan massa ' . $info['name'] . ' beranggotakan sekitar ' . $minTroops . ' orang (karena populasi desa mencapai ' . $pop . ' warga). Anda hanya memiliki ' . $totalTroops . ' prajurit siaga, butuh minimal ' . $minTroops . ' prajurit bersenjata untuk berani menggerebek posko mereka.'
+                'message' => 'Pasukan Anda terlalu sedikit! Rombongan massa ' . $info['name'] . ' (' . $info['tier_label'] . ') beranggotakan sekitar ' . number_format($minTroops) . ' orang. Anda hanya memiliki ' . number_format($totalTroops) . ' prajurit siaga, butuh minimal ' . number_format($minTroops) . ' prajurit bersenjata untuk menggerebek posko mereka.'
             ];
         }
 
-        // Force ratio
-        $ratio = $minTroops > 0 ? ((float)$totalTroops / (float)$minTroops) : 2.0;
+        // Force ratio & shorter cooldown after raid (1 day = 86400s) because thugs hold a grudge
+        $ratio = $minTroops > 0 ? ((float)$totalTroops / (float)$minTroops) : 2.5;
+        $fightCooldown = defined('ORMAS_FIGHT_COOLDOWN_DURATION') ? (int)ORMAS_FIGHT_COOLDOWN_DURATION : 86400;
 
-        // KASUS 1: OVERWHELMING FORCE (Ratio >= 1.6)
-        // Pasukan desa melimpah (>= 160% dari rombongan ormas). Kemenangan mutlak tanpa korban.
+        // KASUS 1: OVERWHELMING FORCE (Ratio >= 2.2)
+        if ($ratio >= 2.2) {
+            $loss = ['total' => 0, 'text' => ''];
+            if ($severity >= 2) {
+                // Tier 2/3 cartels still resist slightly before fleeing (1% casualties, 1..8 troops)
+                $casualties = max(1, min((int)round($totalTroops * 0.01), 8));
+                $loss = self::deductCasualtiesWithBreakdown($vref, $casualties);
+            }
+            self::dismissOrmas($vref, $fightCooldown);
+            $casualtyNote = ($loss['total'] > 0)
+                ? " Korban gugur: {$loss['total']} prajurit ({$loss['text']})."
+                : " Tidak ada korban prajurit (0 gugur)!";
+            $msg = '⚔️ KEMENANGAN TELAK! Pasukan siaga Anda (' . number_format($totalTroops) . ' prajurit) menggerebek ' . $info['name'] . ' (' . $info['tier_label'] . ')!' . $casualtyNote . ' Desa aman selama 1 hari ke depan.';
+
+            self::sendReport(
+                $uid,
+                $vref,
+                "⚔️ Razia Ormas Berhasil di {$vName}",
+                "Pasukan Anda (" . number_format($totalTroops) . " prajurit) berhasil membubarkan {$info['name']} ({$info['tier_label']}) di {$vName}.\n"
+                . "Korban pasukan: " . ($loss['total'] > 0 ? "{$loss['total']} prajurit ({$loss['text']})" : "0 prajurit") . ".\n"
+                . "Desa kini kebal dari ormas selama 1 hari ke depan."
+            );
+
+            return ['success' => true, 'message' => $msg];
+        }
+
+        // KASUS 2: PASUKAN UNGGUL (1.6 <= Ratio < 2.2) -> Menang dengan korban ringan (2%..3%, max 15)
         if ($ratio >= 1.6) {
-            self::dismissOrmas($vref);
-            return [
-                'success' => true,
-                'message' => '⚔️ KEMENANGAN TELAK! Pasukan siaga Anda (' . $totalTroops . ' prajurit) mengepung posko ' . $info['name'] . ' dengan kekuatan mutlak! Melihat rombongan prajurit Anda yang luar biasa banyak, para preman langsung kocar-kacir kabur terbirit-birit tanpa sempat melawan. Desa Anda aman dan kebal dari ormas selama 3 hari ke depan!'
-            ];
+            $casualties = max(1, min((int)round($totalTroops * (0.015 + ($severity * 0.005))), 15));
+            $loss = self::deductCasualtiesWithBreakdown($vref, $casualties);
+            self::dismissOrmas($vref, $fightCooldown);
+
+            $lossDetail = ($loss['text'] !== '') ? " ({$loss['text']})" : "";
+            $msg = '⚔️ RAZIA BERHASIL! Pasukan Anda (' . number_format($totalTroops) . ' prajurit) memukul mundur ' . $info['name'] . ' (' . $info['tier_label'] . '). Korban gugur: ' . $loss['total'] . ' prajurit' . $lossDetail . '. Desa aman selama 1 hari ke depan.';
+
+            self::sendReport(
+                $uid,
+                $vref,
+                "⚔️ Razia Ormas Berhasil di {$vName} (-{$loss['total']} Prajurit)",
+                "Pasukan Anda (" . number_format($totalTroops) . " prajurit) berhasil memukul mundur {$info['name']} ({$info['tier_label']}) di {$vName}.\n"
+                . "Korban pasukan gugur: {$loss['total']} prajurit{$lossDetail}.\n"
+                . "Desa kini aman selama 1 hari ke depan."
+            );
+
+            return ['success' => true, 'message' => $msg];
         }
 
-        // KASUS 2: PASUKAN PAS-PASAN (1.0 <= Ratio < 1.6) -> PECAH TAWURAN SENGIT!
-        // 70% Peluang Menang (dengan sedikit korban prajurit gugur), 30% Gagal & Ormas Mengamuk
+        // KASUS 3: PASUKAN PAS-PASAN (1.0 <= Ratio < 1.6) -> PECAH TAWURAN SENGIT!
+        // 65% Peluang Menang (korban 5%..8%, max 30), 35% Gagal & Ormas Mengamuk + Escalate Severity
         $roll = mt_rand(1, 100);
 
-        if ($roll <= 70) {
-            // MENANG TAWURAN (DENGAN KORBAN LUKA/GUGUR)
-            $casualties = max(1, min((int)round($totalTroops * 0.05), 5));
-            $deducted = self::deductCasualties($vref, $casualties);
+        if ($roll <= 65) {
+            $casualties = max(2, min((int)round($totalTroops * (0.05 + ($severity * 0.01))), 30));
+            $loss = self::deductCasualtiesWithBreakdown($vref, $casualties);
+            self::dismissOrmas($vref, $fightCooldown);
 
-            self::dismissOrmas($vref);
+            $lossDetail = ($loss['text'] !== '') ? " ({$loss['text']})" : "";
+            $msg = '💥 TAWURAN PECAH & MENANG! Pasukan Anda (' . number_format($totalTroops) . ' prajurit) berhasil mengusir ' . $info['name'] . ' (' . $info['tier_label'] . '). Korban gugur: ' . $loss['total'] . ' prajurit' . $lossDetail . '. Desa aman selama 1 hari ke depan.';
 
-            return [
-                'success' => true,
-                'message' => '💥 TAWURAN PECAH! Terjadi bentrokan fisik sengit saat menggerebek posko ' . $info['name'] . '! Berkat kegigihan tempur, pasukan Anda akhirnya berhasil memukul mundur mereka keluar desa, namun ' . $deducted . ' prajurit Anda gugur/terluka parah dalam bentrokan. Ormas berhasil dibubarkan dan desa kebal dari ormas selama 3 hari!'
-            ];
+            self::sendReport(
+                $uid,
+                $vref,
+                "💥 Tawuran Razia Ormas Menang di {$vName} (-{$loss['total']} Prajurit)",
+                "Terjadi bentrokan sengit saat menggerebek {$info['name']} ({$info['tier_label']}) di {$vName}.\n"
+                . "Pasukan dikerahkan: " . number_format($totalTroops) . " prajurit.\n"
+                . "Korban pasukan gugur: {$loss['total']} prajurit{$lossDetail}.\n"
+                . "Ormas berhasil dibubarkan dan desa aman selama 1 hari ke depan."
+            );
+
+            return ['success' => true, 'message' => $msg];
         } else {
-            // GAGAL & ORMAS MENGAMUK (RETALIATION)
-            // Korban prajurit gugur dalam razia yang gagal
-            $casualties = max(2, min((int)round($totalTroops * 0.08), 8));
-            $deducted = self::deductCasualties($vref, $casualties);
+            // GAGAL & ORMAS MENGAMUK (RETALIATION + ESCALATION)
+            $casualties = max(3, min((int)round($totalTroops * 0.10), 50));
+            $loss = self::deductCasualtiesWithBreakdown($vref, $casualties);
 
-            // Penjarahan sumber daya (denda perlawanan: 12% dari stok saat ini)
-            $stolenWood = max(30, (int)round((float)$vdata['wood'] * 0.12));
-            $stolenClay = max(30, (int)round((float)$vdata['clay'] * 0.12));
-            $stolenIron = max(30, (int)round((float)$vdata['iron'] * 0.12));
-            $stolenCrop = max(30, (int)round((float)$vdata['crop'] * 0.12));
+            // Penjarahan sumber daya (denda perlawanan: 15% dari stok saat ini)
+            $stolenWood = max(50, (int)round((float)$vdata['wood'] * 0.15));
+            $stolenClay = max(50, (int)round((float)$vdata['clay'] * 0.15));
+            $stolenIron = max(50, (int)round((float)$vdata['iron'] * 0.15));
+            $stolenCrop = max(50, (int)round((float)$vdata['crop'] * 0.15));
 
             $database->modifyResource($vref, $stolenWood, $stolenClay, $stolenIron, $stolenCrop, 0);
             $totalStolen = $stolenWood + $stolenClay + $stolenIron + $stolenCrop;
+            $lootStr = number_format($stolenWood) . " Kayu, " . number_format($stolenClay) . " Liat, " . number_format($stolenIron) . " Besi, " . number_format($stolenCrop) . " Gandum";
 
-            // Perpanjang durasi keberadaan ormas +2 jam (7200s)
-            $database->query("UPDATE " . TB_PREFIX . "village_ormas SET end_time = end_time + 7200 WHERE vref = $vref");
+            // Perpanjang durasi +2 jam (7200s) & eskalasi severity +1 (maks 3)
+            $newSeverity = min(3, $severity + 1);
+            $escalateNote = ($newSeverity > $severity) ? " Ancaman meningkat ke Tier {$newSeverity}!" : "";
+            $database->query("UPDATE " . TB_PREFIX . "village_ormas SET end_time = end_time + 7200, severity = $newSeverity WHERE vref = $vref");
 
-            return [
-                'success' => false,
-                'message' => '🚨 RAZIA GAGAL & ORMAS MENGAMUK! Karena jumlah prajurit Anda pas-pasan (' . $totalTroops . ' prajurit), rombongan ' . $info['name'] . ' melawan balik secara brutal dengan senjata tajam & pentungan! ' . $deducted . ' prajurit Anda gugur, dan ormas menjarah paksa total ' . number_format($totalStolen) . ' sumber daya dari lumbung sebagai "denda perlawanan"! Ormas mendirikan barikade darurat dan memperpanjang pendudukan selama 2 jam.'
-            ];
+            $lossDetail = ($loss['text'] !== '') ? " ({$loss['text']})" : "";
+            $msg = '🚨 RAZIA GAGAL & ORMAS MENGAMUK! Pasukan (' . number_format($totalTroops) . ' prajurit) dipukul balik oleh ' . $info['name'] . '! Korban gugur: ' . $loss['total'] . ' prajurit' . $lossDetail . '. Resource dijarah: ' . $lootStr . ' (Total ' . number_format($totalStolen) . '). Pendudukan diperpanjang 2 jam.' . $escalateNote;
+
+            self::sendReport(
+                $uid,
+                $vref,
+                "🚨 Razia Ormas GAGAL di {$vName} (-{$loss['total']} Prajurit)",
+                "Razia terhadap {$info['name']} di {$vName} gagal karena kekuatan pasukan pas-pasan (" . number_format($totalTroops) . " vs min. " . number_format($minTroops) . ").\n"
+                . "Korban pasukan gugur: {$loss['total']} prajurit{$lossDetail}.\n"
+                . "Sumber daya dijarah paksa: {$lootStr} (Total " . number_format($totalStolen) . ").\n"
+                . "Durasi pendudukan diperpanjang +2 jam." . ($escalateNote !== '' ? "\n{$escalateNote}" : "")
+            );
+
+            return ['success' => false, 'message' => $msg];
         }
     }
 
