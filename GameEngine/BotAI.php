@@ -276,20 +276,26 @@ class BotAI {
                 $botLogs[] = "Bastion: " . $bastionResult;
             }
 
-            // 8. Automated Active Scouting (Misi Pengintaian Unit Scout)
+            // 8. Automated Player Oasis Conquest (Rebut Oasis Milik Player Manusia; abaikan Oasis milik Bot)
+            $oasisResult = self::processOasisConquest($bot);
+            if ($oasisResult) {
+                $botLogs[] = "Oasis: " . $oasisResult;
+            }
+
+            // 9. Automated Active Scouting (Misi Pengintaian Unit Scout)
             $scoutResult = self::processScout($bot);
             if ($scoutResult) {
                 $botLogs[] = "Scout: " . $scoutResult;
             }
 
-            // 9. Automated Raiding / Attacks (Hero included when available)
+            // 10. Automated Raiding / Attacks (Hero included when available)
             $attackResult = self::processAttack($bot);
             if ($attackResult) {
                 $botLogs[] = "Attack: " . $attackResult;
             }
 
-            // 10. Automated Hero Management (Auto Revive & throttled Auto Adventure)
-            // Dijalankan setelah semua aksi tempur (Conquest, Bastion, Attack) agar hero
+            // 11. Automated Hero Management (Auto Revive & throttled Auto Adventure)
+            // Dijalankan setelah semua aksi tempur (Conquest, Bastion, Oasis, Attack) agar hero
             // diprioritaskan ikut menyerang terlebih dahulu sebelum berangkat adventure.
             $heroResult = self::processHero($bot);
             if ($heroResult) {
@@ -3030,6 +3036,243 @@ class BotAI {
         $heroStr = $sendHero ? " + Hero" : "";
 
         return "🚩 Ekspedisi Penaklukan Diberangkatkan! 1 {$chiefName} + {$totalEscort} Pasukan Pengawal{$catStr}{$heroStr} menyerbu {$bestCandidate['vname']} ({$bestCandidate['username']} - {$targetTypeLabel}, Loyalitas: " . round($bestCandidate['loyalty']) . "%) - Jarak: " . round($bestCandidate['dist'], 1) . " kotak (tiba dlm " . round($duration / 60) . " menit)";
+    }
+
+    /**
+     * Automated Player Oasis Conquest:
+     * Actively sends Normal Attack (type 3) with Hero + offensive escort to seize
+     * occupied oases owned by human players (is_bot = 0) within the village's 7x7 radius.
+     * Oases already occupied by bots (is_bot = 1) are strictly left untouched.
+     */
+    public static function processOasisConquest(array $bot): ?string {
+        global $database;
+
+        if (!self::getConfig('BOT_AI_OASIS_CONQUEST_ENABLED', true)) {
+            return null;
+        }
+
+        if (self::isNightTime()) {
+            return null;
+        }
+
+        $uid = (int)($bot['uid'] ?? $bot['id'] ?? 0);
+        $wid = (int)($bot['wref'] ?? $bot['wid'] ?? 0);
+        $tribe = (int)($bot['tribe'] ?? 0);
+        $pop = (int)($bot['pop'] ?? 0);
+        $botAlliance = (int)($bot['alliance'] ?? 0);
+
+        if ($uid <= 0 || $wid <= 0 || $tribe <= 0) {
+            return null;
+        }
+
+        // 1. Check hero availability (alive, healthy >= 40%, stationed at home)
+        $hCheck = $database->query_return("SELECT heroid, level, health, dead FROM " . TB_PREFIX . "hero WHERE uid = $uid AND dead = 0 LIMIT 1");
+        if (empty($hCheck[0]) || (float)$hCheck[0]['health'] < 40) {
+            return null;
+        }
+        $heroLevel = (int)($hCheck[0]['level'] ?? 0);
+
+        $tribeUnits = self::getTribeUnits($tribe);
+        $unitCols = array_map(function($u) { return 'u' . $u; }, $tribeUnits['all']);
+        $colsSql = implode(', ', $unitCols);
+        $uRes = $database->query_return("SELECT {$colsSql}, hero FROM " . TB_PREFIX . "units WHERE vref = $wid LIMIT 1");
+        if (empty($uRes[0]) || (int)($uRes[0]['hero'] ?? 0) <= 0) {
+            return null;
+        }
+        $homeUnits = $uRes[0];
+
+        // 2. Check available oasis slots for this village (Hero's Mansion OR Hero Level)
+        $heroMansionLevel = 0;
+        $fields = $database->getResourceLevel($wid);
+        if (is_array($fields)) {
+            for ($i = 19; $i <= 38; $i++) {
+                if (isset($fields['f' . $i . 't']) && (int)$fields['f' . $i . 't'] === 37) {
+                    $heroMansionLevel = (int)($fields['f' . $i] ?? 0);
+                    break;
+                }
+            }
+        }
+        $mansionSlots = (int)floor(($heroMansionLevel - 5) / 5);
+        $heroSlots = (int)floor(($heroLevel - 5) / 5);
+        $maxOases = min(3, max(0, $mansionSlots, $heroSlots));
+
+        if ($maxOases <= 0 || $database->VillageOasisCount($wid) >= $maxOases) {
+            return null;
+        }
+
+        // 3. Find occupied oases within 7x7 radius owned ONLY by human players (is_bot = 0)
+        $botCoor = $database->getCoor($wid);
+        if (!$botCoor) {
+            return null;
+        }
+        $bx = (int)$botCoor['x'];
+        $by = (int)$botCoor['y'];
+        $worldMax = defined('WORLD_MAX') ? (int)WORLD_MAX : 400;
+        $maxWrap = 2 * $worldMax + 1;
+        $now = time();
+
+        $allyCond = ($botAlliance > 0) ? "AND u.alliance != $botAlliance" : "";
+        $candidates = $database->query_return("
+            SELECT o.wref, o.owner, o.loyalty, o.conqured, w.x, w.y, u.username, u.protect
+            FROM " . TB_PREFIX . "odata o
+            JOIN " . TB_PREFIX . "wdata w ON w.id = o.wref
+            JOIN " . TB_PREFIX . "users u ON u.id = o.owner
+            WHERE o.conqured != 0
+              AND o.owner > 5
+              AND o.owner != $uid
+              AND u.is_bot = 0
+              AND u.protect <= $now
+              $allyCond
+        ");
+
+        if (empty($candidates)) {
+            return null;
+        }
+
+        $validTargets = [];
+        foreach ($candidates as $cand) {
+            $ox = (int)$cand['x'];
+            $oy = (int)$cand['y'];
+            $dx = min(abs($bx - $ox), abs($maxWrap - abs($bx - $ox)));
+            $dy = min(abs($by - $oy), abs($maxWrap - abs($by - $oy)));
+
+            if ($dx > 3 || $dy > 3) {
+                continue; // Outside 7x7 oasis conquest range
+            }
+
+            $oasisWref = (int)$cand['wref'];
+            $ownerUid = (int)$cand['owner'];
+            $ownerName = (string)$cand['username'];
+
+            if (self::getTargetProtectionReason($oasisWref, $ownerUid, $ownerName, 3) !== null) {
+                continue;
+            }
+
+            // Skip if an attack from this village is already marching to this oasis
+            $inFlight = $database->query_return("
+                SELECT COUNT(*) as cnt
+                FROM " . TB_PREFIX . "movement
+                WHERE `from` = $wid AND `to` = $oasisWref AND sort_type = 3 AND proc = 0
+            ");
+            if (!empty($inFlight[0]['cnt']) && (int)$inFlight[0]['cnt'] > 0) {
+                continue;
+            }
+
+            $cand['dist'] = round(sqrt($dx * $dx + $dy * $dy), 1);
+            $validTargets[] = $cand;
+        }
+
+        if (empty($validTargets)) {
+            return null;
+        }
+
+        // Prioritize lowest loyalty first, then closest distance
+        usort($validTargets, function($a, $b) {
+            $loyCmp = (int)$a['loyalty'] <=> (int)$b['loyalty'];
+            if ($loyCmp !== 0) {
+                return $loyCmp;
+            }
+            return $a['dist'] <=> $b['dist'];
+        });
+
+        // 4. Calculate deployable offensive combat troops while preserving home garrison reserve
+        $offensiveUnits = self::getOffensiveUnits($tribe, false);
+        $availableOff = [];
+        $totalOffAvailable = 0;
+        foreach ($offensiveUnits as $uNum) {
+            $cnt = (int)($homeUnits['u' . $uNum] ?? 0);
+            if ($cnt > 0) {
+                $availableOff[$uNum] = $cnt;
+                $totalOffAvailable += $cnt;
+            }
+        }
+
+        $ramNum = $tribeUnits['ram'] ?? null;
+        $catNum = $tribeUnits['catapult'] ?? null;
+        $siegeUnits = array_values(array_filter([$ramNum, $catNum]));
+        $scoutU = $tribeUnits['scout'] ?? 0;
+        $chiefU = self::getChiefUnit($tribe);
+        $settlerU = $tribe * 10;
+
+        $totalDefensiveAtHome = 0;
+        foreach ($tribeUnits['all'] as $uNum) {
+            if (!in_array($uNum, $offensiveUnits, true) && !in_array($uNum, $siegeUnits, true)) {
+                if ($uNum === $scoutU || $uNum === $settlerU || $uNum === $chiefU) continue;
+                $totalDefensiveAtHome += (int)($homeUnits['u' . $uNum] ?? 0);
+            }
+        }
+
+        $homeReserve = max(10, (int)round($pop * 0.12));
+        $defenseDeficit = max(0, $homeReserve - $totalDefensiveAtHome);
+        $deployableCombat = max(0, $totalOffAvailable - $defenseDeficit);
+
+        $target = $validTargets[0];
+        $targetWref = (int)$target['wref'];
+        $oasisTroops = (int)$database->countOasisTroops($targetWref, false);
+        $minRequired = max(15, (int)ceil($oasisTroops * 1.5));
+
+        if ($deployableCombat < $minRequired) {
+            return null; // Not enough offensive escort to safely seize this player's oasis
+        }
+
+        // Dispatch up to 80% of deployable offensive force (at least minRequired) + Hero
+        $sendCount = max($minRequired, (int)round($deployableCombat * 0.8));
+        $sendCount = min($deployableCombat, $sendCount);
+
+        $dispatched = [];
+        $dispatchedSpeeds = [];
+        $remaining = $sendCount;
+        foreach ($availableOff as $uNum => $cnt) {
+            if ($remaining <= 0) break;
+            $take = min($cnt, $remaining);
+            if ($take > 0) {
+                $dispatched[$uNum] = $take;
+                $dispatchedSpeeds[] = self::getUnitSpeed($uNum);
+                $remaining -= $take;
+            }
+        }
+
+        if (empty($dispatched)) {
+            return null;
+        }
+
+        // Deduct troops & hero
+        $unitNums = array_keys($dispatched);
+        $amounts = array_values($dispatched);
+        $database->modifyUnit($wid, $unitNums, $amounts, array_fill(0, count($amounts), 0));
+        $database->query("UPDATE " . TB_PREFIX . "units SET hero = hero - 1 WHERE vref = $wid AND hero > 0");
+
+        $t = array_fill(1, 10, 0);
+        $baseUnit = ($tribe - 1) * 10;
+        foreach ($dispatched as $uNum => $cnt) {
+            $slot = $uNum - $baseUnit;
+            if ($slot >= 1 && $slot <= 10) {
+                $t[$slot] = $cnt;
+            }
+        }
+
+        $marchSpeed = !empty($dispatchedSpeeds) ? min($dispatchedSpeeds) : 6;
+        $incSpeed = defined('INCREASE_SPEED') ? max(1, (int)INCREASE_SPEED) : 1;
+        $duration = max(30, (int)round(($target['dist'] / $marchSpeed) * 3600 / $incSpeed));
+
+        // Normal Attack (attack_type = 3) + Hero (t11 = 1) is required to reduce oasis loyalty / conquer
+        $attackId = $database->addAttack(
+            $wid,
+            $t[1], $t[2], $t[3], $t[4], $t[5], $t[6], $t[7], $t[8], $t[9], $t[10], 1,
+            3,
+            0, 0, 0
+        );
+
+        if (!$attackId) {
+            $database->modifyUnit($wid, $unitNums, $amounts, array_fill(0, count($amounts), 1));
+            $database->query("UPDATE " . TB_PREFIX . "units SET hero = 1 WHERE vref = $wid");
+            return null;
+        }
+
+        $database->addMovement(3, $wid, $targetWref, $attackId, time(), time() + $duration);
+        $totalEscort = array_sum($dispatched);
+
+        return "🏝️ Perebutan Oasis Player! Hero + {$totalEscort} pasukan menyerang oasis milik {$target['username']} ({$target['x']}|{$target['y']}, Loyalitas: {$target['loyalty']}%) - jarak {$target['dist']} kotak";
     }
 
     /**
