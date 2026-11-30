@@ -26,6 +26,43 @@ function short($n) {
        return $n;
 }
 
+$varray = $database->getProfileVillages($session->uid);
+$primaryTribe = (int)$session->tribe;
+
+// Kelompokkan desa berdasarkan suku masing-masing desa (vdata.tribe)
+// sehingga desa hasil penaklukan dari suku lain tetap menampilkan pasukannya.
+$tribeGroups = [];
+foreach ($varray as $vil) {
+    $vTribe = (isset($vil['tribe']) && (int)$vil['tribe'] > 0) ? (int)$vil['tribe'] : $primaryTribe;
+    if (!isset($tribeGroups[$vTribe])) {
+        $tribeGroups[$vTribe] = [];
+    }
+    $tribeGroups[$vTribe][] = $vil;
+}
+
+// Pastikan suku utama tampil di tabel paling atas, diikuti suku lainnya berurutan
+$orderedTribes = [];
+if (isset($tribeGroups[$primaryTribe])) {
+    $orderedTribes[$primaryTribe] = $tribeGroups[$primaryTribe];
+    unset($tribeGroups[$primaryTribe]);
+}
+ksort($tribeGroups);
+foreach ($tribeGroups as $tId => $vList) {
+    $orderedTribes[$tId] = $vList;
+}
+
+$multiTribe = count($orderedTribes) > 1;
+$tableIndex = 0;
+
+foreach ($orderedTribes as $groupTribe => $groupVillages) {
+    if ($tableIndex > 0) {
+        echo '<br />';
+    }
+    $tableIndex++;
+
+    $tribeConst = 'TRIBE' . $groupTribe;
+    $tribeName = defined($tribeConst) ? constant($tribeConst) : ('Tribe ' . $groupTribe);
+    $tableTitle = $multiTribe ? (OWN_TROOPS . ' - ' . $tribeName) : OWN_TROOPS;
 ?>
 
 <table id="troops" cellpadding="1" cellspacing="1">
@@ -33,23 +70,19 @@ function short($n) {
 <thead>
 
 <tr>
-	<th colspan="12"><?php echo OWN_TROOPS; ?></th>
+	<th colspan="12"><?php echo $tableTitle; ?></th>
 </tr>
 
 <tr>
-
-<?php
-$varray = $database->getProfileVillages($session->uid);
-?>
 
 <td><?php echo VILLAGE; ?></td>
 
 <?php
 // ==========================================================
-// UNIT HEADERS (tribe-based)
+// UNIT HEADERS (tribe-based per village group)
 // ==========================================================
-$unit_start = ($session->tribe - 1) * 10 + 1;
-$unit_end   = ($session->tribe) * 10;
+$unit_start = ($groupTribe - 1) * 10 + 1;
+$unit_end   = $groupTribe * 10;
 
 $unit_total = [];
 
@@ -73,7 +106,7 @@ echo '<td><img class="unit uhero" src="img/x.gif" alt=""></td>';
 // ==========================================================
 // VILLAGES LOOP
 // ==========================================================
-foreach ($varray as $vil) {
+foreach ($groupVillages as $vil) {
 
 	$vid = $vil['wref'];
 
@@ -186,10 +219,13 @@ for ($i = $unit_start; $i <= $unit_end; $i++) {
 $heroTotal = $unit_total['hero'];
 $cl = ($heroTotal != 0) ? '' : 'none';
 
-echo '<td class="'.$cl.'" title="'.$heroVal.'">'.short($heroVal).'</td>';
+echo '<td class="'.$cl.'" title="'.$heroTotal.'">'.short($heroTotal).'</td>';
 ?>
 
 </tr>
 
 </tbody>
 </table>
+<?php
+}
+?>
