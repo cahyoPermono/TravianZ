@@ -543,6 +543,21 @@ class HeroItems
             $reason = 'attack';
         } elseif ((int) $reinforcement > 0) {
             $reason = 'reinforcement';
+        } else {
+            // Cek apakah hero sedang ikut Ekspedisi Co-Op / Forward Camp yang masih aktif
+            $expQ = "SELECT COUNT(*) FROM {$p}expedition_members m
+                     INNER JOIN {$p}expeditions e ON e.id = m.expedition_id
+                     WHERE m.uid = ? AND m.has_hero = 1 AND e.status IN (0, 4)";
+            $expStmt = @$this->db->prepare($expQ);
+            if ($expStmt) {
+                $expStmt->bind_param('i', $uid);
+                $expStmt->execute();
+                $expStmt->bind_result($expHeroCount);
+                if ($expStmt->fetch() && (int) $expHeroCount > 0) {
+                    $reason = 'attack';
+                }
+                $expStmt->close();
+            }
         }
 
         return self::$awayCache[$uid] = $reason;
@@ -658,6 +673,27 @@ class HeroItems
         }
 
         $stmt->close();
+
+        if ($info['reason'] === 'attack' && $info['target'] === 0) {
+            $expLocQ = "SELECT IF(e.status = 4, e.target_wref, IF(e.camp_wref > 0, e.camp_wref, e.target_wref)) AS target,
+                               IF(e.status = 4, e.impact_time, IF(m.status = 0, m.arrive_time, 0)) AS endtime
+                          FROM {$p}expedition_members m
+                         INNER JOIN {$p}expeditions e ON e.id = m.expedition_id
+                         WHERE m.uid = ? AND m.has_hero = 1 AND e.status IN (0, 4)
+                         ORDER BY e.id DESC
+                         LIMIT 1";
+            $expLocStmt = @$this->db->prepare($expLocQ);
+            if ($expLocStmt) {
+                $expLocStmt->bind_param('i', $uid);
+                $expLocStmt->execute();
+                $expLocStmt->bind_result($expTarget, $expEndtime);
+                if ($expLocStmt->fetch()) {
+                    $info['target']  = (int) $expTarget;
+                    $info['endtime'] = (int) $expEndtime;
+                }
+                $expLocStmt->close();
+            }
+        }
 
         return self::$locationCache[$uid] = $info;
     }

@@ -562,6 +562,38 @@ function __construct() {
             return;
         }
 
+        // 2. EXPEDITION (FORWARD CAMP / CO-OP) SAFETY & AUTO-RESCUE:
+        // Hero yang ikut ke ruang Co-Op / Ekspedisi Aliansi dipotong dari units desa asal
+        // dan tercatat di tabel expedition_members (has_hero = 1) selama ekspedisi aktif
+        // (status 0 = lobby/menuju camp, status 4 = marching menuju boss).
+        $hasActiveExpedition = false;
+        $checkExpQ = "SELECT m.id FROM " . TB_PREFIX . "expedition_members m
+                      INNER JOIN " . TB_PREFIX . "expeditions e ON e.id = m.expedition_id
+                      WHERE m.uid = $uid AND m.has_hero = 1 AND e.status IN (0, 4)
+                      LIMIT 1";
+        $checkExpRes = @mysqli_query($database->dblink, $checkExpQ);
+        if ($checkExpRes && mysqli_num_rows($checkExpRes) > 0) {
+            $hasActiveExpedition = true;
+        }
+
+        if ($hasActiveExpedition) {
+            // Hero sedang dalam misi Ekspedisi Co-Op. Jika sebelumnya sempat salah dimatikan (dead=1)
+            // oleh cek herocount dan bukan karena proses revive/training, pulihkan langsung.
+            $heroStateQ = "SELECT dead, health, inrevive, intraining FROM " . TB_PREFIX . "hero WHERE uid = $uid LIMIT 1";
+            $hRes = @mysqli_query($database->dblink, $heroStateQ);
+            if ($hRes && ($hRow = mysqli_fetch_assoc($hRes))) {
+                if (!empty($hRow['dead']) && empty($hRow['inrevive']) && empty($hRow['intraining'])) {
+                    $newHealth = ((float)($hRow['health'] ?? 0) > 0) ? (float)$hRow['health'] : 100;
+                    @mysqli_query($database->dblink, "UPDATE " . TB_PREFIX . "hero SET dead = 0, health = $newHealth WHERE uid = $uid");
+                    if (method_exists($database, 'clearHeroCache')) {
+                        $database->clearHeroCache();
+                    }
+                }
+            }
+            // Hero aman sedang dalam misi ekspedisi; jangan bunuh!
+            return;
+        }
+
         $villageIDs = implode(', ', array_map('intval', $this->villages));
         if (empty($villageIDs)) {
             return;
