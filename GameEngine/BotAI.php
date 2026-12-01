@@ -302,6 +302,12 @@ class BotAI {
                 $botLogs[] = "Hero: " . $heroResult;
             }
 
+            // 12. Proactive NPC Trade Balancing (Menyeimbangkan SDA jika timpang/penuh seperti user)
+            $npcResult = self::processNpcTrade($bot);
+            if ($npcResult) {
+                $botLogs[] = "NPC: " . $npcResult;
+            }
+
             if (!empty($botLogs)) {
                 $logs[$bot['username']] = $botLogs;
             }
@@ -458,6 +464,293 @@ class BotAI {
                 WHERE wref = $wid
             ");
         }
+    }
+
+    /**
+     * Proactive NPC Trade balancing for bot villages.
+     * Balances heavily skewed or near-overflowing resources using NPC merchant (3 Gold),
+     * converting hero silver to gold first if the bot has fewer than 3 Gold.
+     */
+    public static function processNpcTrade(array &$bot): ?string {
+        return self::tryNpcTrade($bot, null, 'balance');
+    }
+
+    /**
+     * Convert hero silver to gold when the bot lacks enough gold (e.g., < 3 Gold for NPC trade),
+     * following the exact same HERO_SILVER_TO_GOLD exchange rule as regular players.
+     *
+     * @param int $uid Bot user ID
+     * @param int $minGoldNeeded Minimum gold required (default 3 for NPC trade)
+     * @return array ['ok' => bool, 'gold' => int, 'converted_gold' => int, 'spent_silver' => int]
+     */
+    public static function convertHeroSilverToGold(int $uid, int $minGoldNeeded = 3): array {
+        global $database;
+
+        if ($uid <= 0 || $minGoldNeeded <= 0) {
+            return ['ok' => false, 'gold' => 0, 'converted_gold' => 0, 'spent_silver' => 0];
+        }
+
+        $userRow = method_exists($database, 'query_return')
+            ? $database->query_return("SELECT gold FROM " . TB_PREFIX . "users WHERE id = $uid LIMIT 1")
+            : [];
+        $curGold = !empty($userRow[0]) ? (int)$userRow[0]['gold'] : 0;
+
+        if ($curGold >= $minGoldNeeded) {
+            return ['ok' => true, 'gold' => $curGold, 'converted_gold' => 0, 'spent_silver' => 0];
+        }
+
+        if (!class_exists('HeroItems') && file_exists(__DIR__ . '/HeroItems.php')) {
+            require_once __DIR__ . '/HeroItems.php';
+        }
+
+        $rate = class_exists('HeroItems')
+            ? HeroItems::silverForOneGold()
+            : (defined('HERO_SILVER_TO_GOLD') ? max(1, (int)HERO_SILVER_TO_GOLD) : 25);
+
+        $needGold = $minGoldNeeded - $curGold;
+        $needSilver = $needGold * $rate;
+
+        $heroRow = method_exists($database, 'query_return')
+            ? $database->query_return("SELECT heroid, silver FROM " . TB_PREFIX . "hero WHERE uid = $uid ORDER BY silver DESC LIMIT 1")
+            : [];
+
+        if (empty($heroRow[0])) {
+            return ['ok' => false, 'gold' => $curGold, 'converted_gold' => 0, 'spent_silver' => 0];
+        }
+
+        $heroSilver = (int)($heroRow[0]['silver'] ?? 0);
+        if ($heroSilver < $needSilver) {
+            return ['ok' => false, 'gold' => $curGold, 'converted_gold' => 0, 'spent_silver' => 0];
+        }
+
+        if (class_exists('HeroItems') && !empty($database->dblink)) {
+            $heroItems = new HeroItems();
+            $res = $heroItems->exchangeSilverToGold($uid, $needSilver);
+            if ($res !== HeroItems::EXCHANGE_OK) {
+                return ['ok' => false, 'gold' => $curGold, 'converted_gold' => 0, 'spent_silver' => 0];
+            }
+        } else {
+            // Fallback for mock database environments without mysqli dblink
+            $heroid = (int)($heroRow[0]['heroid'] ?? 0);
+            $whereHero = $heroid > 0 ? "heroid = $heroid" : "uid = $uid";
+            $database->query("UPDATE " . TB_PREFIX . "hero SET silver = silver - $needSilver WHERE $whereHero AND silver >= $needSilver");
+            $database->query("UPDATE " . TB_PREFIX . "users SET gold = gold + $needGold WHERE id = $uid");
+        }
+
+        return [
+            'ok' => true,
+            'gold' => $curGold + $needGold,
+            'converted_gold' => $needGold,
+            'spent_silver' => $needSilver,
+        ];
+    }
+
+    /**
+     * Compute a valid NPC resource redistribution respecting warehouse/granary caps and total sum.
+     *
+     * @param array $current [wood, clay, iron, crop]
+     * @param array $caps [maxstore, maxstore, maxstore, maxcrop]
+     * @param array|null $targetCost Optional minimum target cost [w, c, i, cr]
+     * @return array|null [newWood, newClay, newIron, newCrop] or null if trade is unnecessary/impossible
+     */
+    public static function distributeResourcesForNpc(array $current, array $caps, ?array $targetCost = null): ?array {
+        $cur = [
+            max(0, (int)floor((float)($current[0] ?? 0))),
+            max(0, (int)floor((float)($current[1] ?? 0))),
+            max(0, (int)floor((float)($current[2] ?? 0))),
+            max(0, (int)floor((float)($current[3] ?? 0))),
+        ];
+        $cap = [
+            max(1, (int)($caps[0] ?? 800)),
+            max(1, (int)($caps[1] ?? 800)),
+            max(1, (int)($caps[2] ?? 800)),
+            max(1, (int)($caps[3] ?? 800)),
+        ];
+
+        $totalRes = $cur[0] + $cur[1] + $cur[2] + $cur[3];
+        if ($totalRes <= 0) {
+            return null;
+        }
+
+        if ($targetCost !== null) {
+            $target = [
+                max(0, (int)($targetCost[0] ?? 0)),
+                max(0, (int)($targetCost[1] ?? 0)),
+                max(0, (int)($targetCost[2] ?? 0)),
+                max(0, (int)($targetCost[3] ?? 0)),
+            ];
+
+            // Already affordable without NPC trade
+            if ($cur[0] >= $target[0] && $cur[1] >= $target[1] && $cur[2] >= $target[2] && $cur[3] >= $target[3]) {
+                return null;
+            }
+
+            $targetSum = $target[0] + $target[1] + $target[2] + $target[3];
+            if ($targetSum <= 0 || $targetSum > $totalRes) {
+                return null;
+            }
+
+            for ($i = 0; $i < 4; $i++) {
+                if ($target[$i] > $cap[$i]) {
+                    return null;
+                }
+            }
+
+            $dist = $target;
+            $rem = $totalRes - $targetSum;
+        } else {
+            $dist = [0, 0, 0, 0];
+            $rem = $totalRes;
+        }
+
+        while ($rem > 0) {
+            $eligible = [];
+            for ($i = 0; $i < 4; $i++) {
+                if ($dist[$i] < $cap[$i]) {
+                    $eligible[] = $i;
+                }
+            }
+            if (empty($eligible)) {
+                break;
+            }
+            $share = intdiv($rem, count($eligible));
+            if ($share <= 0) {
+                foreach ($eligible as $idx) {
+                    if ($rem <= 0) {
+                        break;
+                    }
+                    $dist[$idx]++;
+                    $rem--;
+                }
+                break;
+            }
+            $distributed = 0;
+            foreach ($eligible as $idx) {
+                $add = min($share, $cap[$idx] - $dist[$idx]);
+                $dist[$idx] += $add;
+                $rem -= $add;
+                $distributed += $add;
+            }
+            if ($distributed === 0) {
+                break;
+            }
+        }
+
+        // No effective change
+        if ($dist[0] === $cur[0] && $dist[1] === $cur[1] && $dist[2] === $cur[2] && $dist[3] === $cur[3]) {
+            return null;
+        }
+
+        return $dist;
+    }
+
+    /**
+     * Attempt an NPC merchant trade (3 Gold) for a bot village to balance resources or meet a target cost.
+     * Mirrors regular player rules: requires Marketplace lvl >= 1, non-WW village, and 3 Gold
+     * (automatically exchanging hero silver to gold if gold < 3).
+     *
+     * @param array $bot Bot village row (updated in-place on success)
+     * @param array|null $targetCost Optional required [wood, clay, iron, crop]
+     * @param string $reason Log context
+     * @return string|null Log message on trade, null otherwise
+     */
+    public static function tryNpcTrade(array &$bot, ?array $targetCost = null, string $reason = 'balance'): ?string {
+        global $database;
+
+        if (self::getConfig('BOT_AI_NPC_TRADE_ENABLED', true) === false) {
+            return null;
+        }
+
+        $uid = (int)($bot['uid'] ?? $bot['id'] ?? 0);
+        $wid = (int)($bot['wref'] ?? $bot['wid'] ?? 0);
+        if ($uid <= 0 || $wid <= 0) {
+            return null;
+        }
+
+        // Same prerequisite as regular users: Marketplace level >= 1 and not a WW village
+        if (self::getBuildingLevel($wid, 17) < 1) {
+            return null;
+        }
+
+        $fdata = method_exists($database, 'getResourceLevel') ? $database->getResourceLevel($wid, false) : [];
+        if (is_array($fdata) && (int)($fdata['f99t'] ?? 0) === 40) {
+            return null;
+        }
+
+        $vRes = method_exists($database, 'getVillageFields')
+            ? $database->getVillageFields($wid, 'wood, clay, iron, crop, maxstore, maxcrop', false)
+            : null;
+
+        $curW = (int)floor((float)($vRes['wood'] ?? $bot['wood'] ?? 0));
+        $curC = (int)floor((float)($vRes['clay'] ?? $bot['clay'] ?? 0));
+        $curI = (int)floor((float)($vRes['iron'] ?? $bot['iron'] ?? 0));
+        $curCr = (int)floor((float)($vRes['crop'] ?? $bot['crop'] ?? 0));
+        $maxStore = max(800, (int)($vRes['maxstore'] ?? $bot['maxstore'] ?? 800));
+        $maxCrop = max(800, (int)($vRes['maxcrop'] ?? $bot['maxcrop'] ?? 800));
+
+        $current = [$curW, $curC, $curI, $curCr];
+        $caps = [$maxStore, $maxStore, $maxStore, $maxCrop];
+        $totalRes = $curW + $curC + $curI + $curCr;
+
+        if ($targetCost !== null) {
+            $targetSum = (int)($targetCost[0] ?? 0) + (int)($targetCost[1] ?? 0) + (int)($targetCost[2] ?? 0) + (int)($targetCost[3] ?? 0);
+            $deficit = max(0, (int)($targetCost[0] ?? 0) - $curW)
+                + max(0, (int)($targetCost[1] ?? 0) - $curC)
+                + max(0, (int)($targetCost[2] ?? 0) - $curI)
+                + max(0, (int)($targetCost[3] ?? 0) - $curCr);
+            if ($targetSum < 350 || $deficit < 100) {
+                return null; // Avoid burning 3 Gold on tiny early-game costs
+            }
+        } else {
+            if ($totalRes < 2000) {
+                return null;
+            }
+            $maxRes = max($current);
+            $minRes = min($current);
+            $nearCap = ($curW >= $maxStore * 0.85) || ($curC >= $maxStore * 0.85) || ($curI >= $maxStore * 0.85) || ($curCr >= $maxCrop * 0.85);
+            $heavilySkewed = ($maxRes >= 1500 && ($minRes * 3) < $maxRes);
+            if (!$nearCap && !$heavilySkewed) {
+                return null;
+            }
+        }
+
+        $dist = self::distributeResourcesForNpc($current, $caps, $targetCost);
+        if ($dist === null) {
+            return null;
+        }
+
+        // Ensure bot has 3 Gold (trade hero silver -> gold if needed)
+        $goldResult = self::convertHeroSilverToGold($uid, 3);
+        if (empty($goldResult['ok'])) {
+            return null;
+        }
+
+        // Spend 3 Gold atomically
+        if (method_exists($database, 'spendGold')) {
+            if (!$database->spendGold($uid, 3, 'NPC merchant')) {
+                return null;
+            }
+        } else {
+            $database->query("UPDATE " . TB_PREFIX . "users SET gold = gold - 3 WHERE id = $uid AND gold >= 3");
+        }
+
+        // Apply redistributed resources
+        if (method_exists($database, 'setVillageField')) {
+            $database->setVillageField($wid, ['wood', 'clay', 'iron', 'crop'], $dist);
+        } else {
+            $database->query("UPDATE " . TB_PREFIX . "vdata SET wood = {$dist[0]}, clay = {$dist[1]}, iron = {$dist[2]}, crop = {$dist[3]} WHERE wref = $wid");
+        }
+
+        $bot['wood'] = $dist[0];
+        $bot['clay'] = $dist[1];
+        $bot['iron'] = $dist[2];
+        $bot['crop'] = $dist[3];
+
+        $silverNote = ($goldResult['converted_gold'] > 0)
+            ? ", exchanged {$goldResult['spent_silver']} Silver -> +{$goldResult['converted_gold']} Gold"
+            : "";
+
+        return "NPC Trade ({$reason}): {$curW}/{$curC}/{$curI}/{$curCr} -> {$dist[0]}/{$dist[1]}/{$dist[2]}/{$dist[3]} (-3 Gold{$silverNote})";
     }
 
     /**
@@ -888,6 +1181,17 @@ class BotAI {
         $crCost = (int)($levelData['crop'] ?? 0);
 
         // Verifikasi apakah sumber daya desa bot benar-benar mencukupi (TIDAK ADA LAGI FLAT 40!)
+        // Jika total SDA cukup tapi tidak seimbang, coba NPC Trade terlebih dahulu (seperti pemain asli)
+        $npcTradeLog = null;
+        if ($curWood < $wCost || $curClay < $cCost || $curIron < $iCost || $curCrop < $crCost) {
+            $npcTradeLog = self::tryNpcTrade($bot, [$wCost, $cCost, $iCost, $crCost], "Build {$name} lvl {$targetLevel}");
+            if ($npcTradeLog !== null) {
+                $curWood = (float)$bot['wood'];
+                $curClay = (float)$bot['clay'];
+                $curIron = (float)$bot['iron'];
+                $curCrop = (float)$bot['crop'];
+            }
+        }
         if ($curWood < $wCost || $curClay < $cCost || $curIron < $iCost || $curCrop < $crCost) {
             return null; // Menabung sumber daya secara alami sampai cukup
         }
@@ -1375,6 +1679,21 @@ class BotAI {
         }
 
         $maxAffordable = min($canAffordWood, $canAffordClay, $canAffordIron, $canAffordCrop);
+
+        if ($maxAffordable < 1 && !isset($wChief)) {
+            $npcTrainLog = self::tryNpcTrade($bot, [$wCost, $cCost, $iCost, $crCost], "Train unit {$chosenUnit}");
+            if ($npcTrainLog !== null) {
+                $curWood = (float)$bot['wood'];
+                $curClay = (float)$bot['clay'];
+                $curIron = (float)$bot['iron'];
+                $curCrop = (float)$bot['crop'];
+                $canAffordWood = ($wCost > 0) ? (int)floor($curWood / $wCost) : 999;
+                $canAffordClay = ($cCost > 0) ? (int)floor($curClay / $cCost) : 999;
+                $canAffordIron = ($iCost > 0) ? (int)floor($curIron / $iCost) : 999;
+                $canAffordCrop = ($crCost > 0) ? (int)floor($curCrop / $crCost) : 999;
+                $maxAffordable = min($canAffordWood, $canAffordClay, $canAffordIron, $canAffordCrop);
+            }
+        }
 
         if ($maxAffordable < 1) {
             return null; // Sumber daya belum cukup, bot harus menunggu produksi lapangan (seperti pemain asli)
@@ -1997,6 +2316,15 @@ class BotAI {
             $iCost = (int)$uData['iron'];
             $crCost = (int)$uData['crop'];
 
+            if ($curWood < $wCost || $curClay < $cCost || $curIron < $iCost || $curCrop < $crCost) {
+                if (self::tryNpcTrade($bot, [$wCost, $cCost, $iCost, $crCost], "Train Settler") !== null) {
+                    $curWood = (float)$bot['wood'];
+                    $curClay = (float)$bot['clay'];
+                    $curIron = (float)$bot['iron'];
+                    $curCrop = (float)$bot['crop'];
+                }
+            }
+
             // Pacing: train 1 settler when resources allow
             if ($curWood >= $wCost && $curClay >= $cCost && $curIron >= $iCost && $curCrop >= $crCost) {
                 // Deduct resources
@@ -2367,6 +2695,15 @@ class BotAI {
         $curClay = (float)($vRes['clay'] ?? 0);
         $curIron = (float)($vRes['iron'] ?? 0);
         $curCrop = (float)($vRes['crop'] ?? 0);
+
+        if ($curWood < $wCost || $curClay < $cCost || $curIron < $iCost || $curCrop < $crCost) {
+            if (self::tryNpcTrade($bot, [$wCost, $cCost, $iCost, $crCost], "Train {$chiefName}") !== null) {
+                $curWood = (float)$bot['wood'];
+                $curClay = (float)$bot['clay'];
+                $curIron = (float)$bot['iron'];
+                $curCrop = (float)$bot['crop'];
+            }
+        }
 
         if ($curWood >= $wCost && $curClay >= $cCost && $curIron >= $iCost && $curCrop >= $crCost) {
             // Deduct genuine resources
