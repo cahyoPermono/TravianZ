@@ -2346,8 +2346,14 @@ trait DatabaseVillageQueries {
         $maxslots -= (3 - floor($commandcenter / 10));
     }
 
+    $effectiveTribe = (int)($village->tribe ?? $session->tribe ?? 1);
+    // u99 is Trap (U99_TRAP) in villages with Trapper / non-tribe-10; only tribe 10 uses u99 as Senapati Palapa (chief).
+    $chiefCols = ($effectiveTribe === 10)
+        ? 'u9+u19+u29+u59+u69+u79+u89+u99'
+        : 'u9+u19+u29+u59+u69+u79+u89';
+
     // Units at home
-    $q = "SELECT (u10+u20+u30+u60+u70+u80+u90+u100) as R1, (u9+u19+u29+u59+u69+u79+u89+u99) as R2
+    $q = "SELECT (u10+u20+u30+u60+u70+u80+u90+u100) as R1, ($chiefCols) as R2
           FROM " . TB_PREFIX . "units
           WHERE vref = " . (int)$village->wid;
     $result = mysqli_query($this->dblink,$q);
@@ -2382,7 +2388,7 @@ trait DatabaseVillageQueries {
     $row = mysqli_fetch_array($result, MYSQLI_ASSOC);
     $settlers += (int)$row['s'];
 
-    $q = "SELECT COALESCE(SUM(u9+u19+u29+u59+u69+u79+u89+u99),0) AS c
+    $q = "SELECT COALESCE(SUM($chiefCols),0) AS c
           FROM " . TB_PREFIX . "enforcement
           WHERE `from` = " . (int)$village->wid;
     $result = mysqli_query($this->dblink,$q);
@@ -2415,7 +2421,6 @@ trait DatabaseVillageQueries {
     $settlerslots = ($maxslots * 3) - ($chiefs * 3) - $settlers;
     $chiefslots   = $maxslots - $chiefs - floor(($settlers + 2) / 3);
 
-    $effectiveTribe = (int)($village->tribe ?? $session->tribe ?? 1);
     if(!$technology->getTech(($effectiveTribe - 1) * 10 + 9)) {
         $chiefslots = 0;
     }
