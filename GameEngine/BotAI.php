@@ -252,7 +252,13 @@ class BotAI {
                 $botLogs[] = "Expansion: " . $expansionResult;
             }
 
-            // 5. Automated Troop Training (Prioritas pasukan pengawal & ketapel untuk misi penaklukan)
+            // 5. Automated Hospital Healing (Sembuhkan pasukan terluka dengan biaya 50% sebelum melatih pasukan baru)
+            $hospitalResult = self::processHospital($bot);
+            if ($hospitalResult) {
+                $botLogs[] = "Hospital: " . $hospitalResult;
+            }
+
+            // 6. Automated Troop Training (Prioritas pasukan pengawal & ketapel untuk misi penaklukan)
             $trainResult = self::processTrain($bot);
             if ($trainResult) {
                 $botLogs[] = "Train: " . $trainResult;
@@ -946,6 +952,22 @@ class BotAI {
         $trLevel = (int)($fdata['f37'] ?? 0); // slot 37: Treasury (type 27)
         $spLevel = ((int)($fdata['f38t'] ?? 0) === 51) ? (int)($fdata['f38'] ?? 0) : 0; // slot 38: Sanggar Paranormal (type 51, Nusantara)
 
+        // Hospital (GID 46) / Big Hospital (GID 48 for tribes 8 & 9): check any existing slot or default to slot 19
+        $hospGid = self::getHospitalGid($tribe);
+        $hospName = ($hospGid === 48) ? 'Big Hospital' : 'Hospital';
+        $hospSlot = 0;
+        $hospLevel = 0;
+        for ($si = 19; $si <= 40; $si++) {
+            if ((int)($fdata['f' . $si . 't'] ?? 0) === $hospGid) {
+                $hospSlot = $si;
+                $hospLevel = (int)($fdata['f' . $si] ?? 0);
+                break;
+            }
+        }
+        if ($hospSlot === 0 && (int)($fdata['f19t'] ?? 0) === 0) {
+            $hospSlot = 19;
+        }
+
         // Find minimum level among resource fields (f1..f18)
         $minFieldLevel = 999;
         $lowestFields = [];
@@ -1016,6 +1038,8 @@ class BotAI {
             $candidate = ['slot' => 32, 'type' => 9, 'lvl' => 1, 'name' => 'Bakery'];
         } elseif ($canBuildDorf2 && $dynamicScaling && $trLevel < 1 && $mbLevel >= 10 && $effectiveAgeDays >= 6.0 && !isset($busySlots[37])) {
             $candidate = ['slot' => 37, 'type' => 27, 'lvl' => 1, 'name' => 'Treasury'];
+        } elseif ($canBuildDorf2 && $dynamicScaling && self::getConfig('BOT_AI_HOSPITAL_ENABLED', true) && $hospLevel < 1 && $hospSlot > 0 && $mbLevel >= 10 && $acLevel >= 15 && $effectiveAgeDays >= 5.0 && !isset($busySlots[$hospSlot])) {
+            $candidate = ['slot' => $hospSlot, 'type' => $hospGid, 'lvl' => 1, 'name' => $hospName];
         }
         // Nusantara: Cranny upgrade to lvl 3 as prerequisite for Sanggar Paranormal
         elseif ($canBuildDorf2 && $tribe === 10 && $crLevel < 3 && $mbLevel >= 3 && !isset($busySlots[31])) {
@@ -1140,6 +1164,25 @@ class BotAI {
                         }
                         if ($tribe === 10 && self::getConfig('BOT_AI_PARANORMAL_ENABLED', true) && $spLevel > 0 && $spLevel < min(20, $maxBuildingLvl) && (int)($fdata['f38t'] ?? 0) === 51 && !isset($busySlots[38])) {
                             $candidates[] = ['slot' => 38, 'type' => 51, 'lvl' => $spLevel + 1, 'name' => 'Sanggar Paranormal'];
+                        }
+                        if (self::getConfig('BOT_AI_HOSPITAL_ENABLED', true) && $hospLevel > 0 && $hospSlot > 0 && $hospLevel < min(20, $maxBuildingLvl) && !isset($busySlots[$hospSlot])) {
+                            $candidates[] = ['slot' => $hospSlot, 'type' => $hospGid, 'lvl' => $hospLevel + 1, 'name' => $hospName];
+                            // Boost Hospital upgrade priority if wounded troops are waiting
+                            if (method_exists($database, 'getWounded')) {
+                                $wRow = $database->getWounded($wid);
+                                if (!empty($wRow)) {
+                                    $hasWounded = false;
+                                    for ($wi = 1; $wi <= 100; $wi++) {
+                                        if ((int)($wRow['u' . $wi] ?? 0) > 0) {
+                                            $hasWounded = true;
+                                            break;
+                                        }
+                                    }
+                                    if ($hasWounded) {
+                                        $candidates[] = ['slot' => $hospSlot, 'type' => $hospGid, 'lvl' => $hospLevel + 1, 'name' => $hospName];
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -1286,6 +1329,316 @@ class BotAI {
             }
         }
         return $maxLvl;
+    }
+
+    /**
+     * Return the Hospital building GID for a tribe (48 Big Hospital for tribes 8 & 9, 46 Hospital otherwise).
+     */
+    public static function getHospitalGid(int $tribe): int {
+        return in_array($tribe, [8, 9], true) ? 48 : 46;
+    }
+
+    /**
+     * Automated Hospital utilization: heal wounded troops at 50% training cost
+     * and discard excess low-value wounded troops when hospital is full at army cap.
+     */
+    public static function processHospital(array $bot): ?string {
+        global $database, $bid46, $bid48;
+
+        if (!self::getConfig('BOT_AI_HOSPITAL_ENABLED', true)) {
+            return null;
+        }
+
+        $wid = (int)$bot['wref'];
+        $tribe = (int)$bot['tribe'];
+        $pop = max(10, (int)($bot['pop'] ?? 0));
+
+        $hospital = self::getBuildingLevel($wid, 46);
+        $bighospital = self::getBuildingLevel($wid, 48);
+        if ($hospital <= 0 && $bighospital <= 0) {
+            return null;
+        }
+
+        if (!method_exists($database, 'getWounded') || !method_exists($database, 'deductWounded') || !method_exists($database, 'healUnit')) {
+            return null;
+        }
+
+        $wounded = $database->getWounded($wid);
+        if (empty($wounded) || !is_array($wounded)) {
+            return null;
+        }
+
+        @include_once __DIR__ . '/Data/unitdata.php';
+        @include_once __DIR__ . '/Data/buidata.php';
+
+        // Collect all wounded combat units with their resource value
+        $woundedList = [];
+        $storedWounded = 0;
+        for ($u = 1; $u <= 100; $u++) {
+            $amt = isset($wounded['u' . $u]) ? (int)$wounded['u' . $u] : 0;
+            if ($amt <= 0) {
+                continue;
+            }
+            $storedWounded += $amt;
+            $uKey = 'u' . $u;
+            if (!isset($GLOBALS[$uKey]) || !is_array($GLOBALS[$uKey])) {
+                continue;
+            }
+            $uData = $GLOBALS[$uKey];
+            $value = (int)($uData['wood'] ?? 0) + (int)($uData['clay'] ?? 0) + (int)($uData['iron'] ?? 0) + (int)($uData['crop'] ?? 0);
+            $woundedList[] = [
+                'unit' => $u,
+                'amt' => $amt,
+                'value' => $value,
+                'data' => $uData,
+            ];
+        }
+
+        if (empty($woundedList)) {
+            return null;
+        }
+
+        // Prioritize highest-value units first for healing
+        usort($woundedList, function($a, $b) {
+            return $b['value'] <=> $a['value'];
+        });
+
+        // Active healing queue check
+        $activeHealing = method_exists($database, 'getHealing') ? $database->getHealing($wid) : [];
+        $activeHealRows = is_array($activeHealing) ? count($activeHealing) : 0;
+        $healingTotal = 0;
+        if (is_array($activeHealing)) {
+            foreach ($activeHealing as $hRow) {
+                $healingTotal += (int)($hRow['amt'] ?? 0);
+            }
+        }
+        if ($activeHealRows >= 8) {
+            return null; // Healing queue already busy
+        }
+
+        // Compute natural army cap (matching processTrain)
+        $regTime = (int)($bot['regtime'] ?? $bot['timestamp'] ?? 0);
+        if ($regTime <= 0) {
+            $regTime = time() - 86400;
+        }
+        $ageSeconds = max(60, time() - $regTime);
+        $speed = defined('SPEED') ? max(1, (float)SPEED) : 1.0;
+        $effectiveAgeDays = ($ageSeconds / 86400.0) * sqrt($speed);
+        $homeReserve = self::getHomeReserve($pop);
+        $popFactor = (float)self::getConfig('BOT_AI_TROOP_POP_FACTOR', 1.25);
+        $popArmyCap = max(8, (int)round($pop * $popFactor));
+        $ageArmyCap = (int)round(50 + ($effectiveAgeDays * 120));
+        $scaledMinCap = ($pop >= 200) ? (int)round($pop * min(1.0, $popFactor)) : 30;
+        $ageArmyCap = max($scaledMinCap, $ageArmyCap);
+        $adminMaxArmy = (int)self::getConfig('BOT_AI_MAX_ARMY', 2500);
+        $maxTroops = max($homeReserve + 20, min($adminMaxArmy, min($ageArmyCap, $popArmyCap)));
+
+        if ((bool)self::getConfig('BOT_AI_MASS_ARMY_FIRST', false)) {
+            $massArmyMinTroops = max(50, (int)self::getConfig('BOT_AI_MASS_ARMY_MIN_TROOPS', 1000));
+            $massArmyCap = $massArmyMinTroops + $homeReserve + 100;
+            $maxTroops = max($maxTroops, min(max($adminMaxArmy, $massArmyCap), $massArmyCap));
+        }
+
+        $isBastionContender = self::isBastionContestingBot($bot);
+        $isBastionDefender = (class_exists('Bastion') && Bastion::isEventActive() && Bastion::isFriendlyWithHolder((int)($bot['uid'] ?? $bot['id'] ?? 0), (int)($bot['alliance'] ?? 0)));
+        if (($isBastionContender || $isBastionDefender) && self::getConfig('BOT_AI_BASTION_WAR_MOBILIZATION', true)) {
+            $bastionTarget = self::getBastionTargetStrikeForce();
+            $bastionArmyCap = max($bastionTarget + $homeReserve + 30, (int)round($pop * 2.5));
+            $maxTroops = max($maxTroops, min($adminMaxArmy, $bastionArmyCap));
+        }
+
+        $activeConquest = self::getConquestOrder($wid);
+        if (!empty($activeConquest)) {
+            $conquestEscortTarget = (int)($activeConquest['escort_count'] ?? 500);
+            $conquestCatTarget = (int)($activeConquest['catapult_count'] ?? 25);
+            $conquestArmyCap = $conquestEscortTarget + $conquestCatTarget + $homeReserve + 20;
+            $maxTroops = max($maxTroops, min($adminMaxArmy, $conquestArmyCap));
+        }
+
+        // Count total standing + marching + training + healing army
+        $tribeUnits = self::getTribeUnits($tribe);
+        $unitCols = array_map(function($u) { return 'u' . $u; }, $tribeUnits['all']);
+        $resUnits = $database->query_return("SELECT " . implode(', ', $unitCols) . " FROM " . TB_PREFIX . "units WHERE vref = $wid");
+        $atHomeTotal = 0;
+        if (!empty($resUnits[0])) {
+            foreach ($tribeUnits['all'] as $u) {
+                $atHomeTotal += (int)($resUnits[0]['u' . $u] ?? 0);
+            }
+        }
+        $resMarching = $database->query_return("
+            SELECT SUM(a.t1 + a.t2 + a.t3 + a.t4 + a.t5 + a.t6 + a.t7 + a.t8 + a.t9 + a.t10) as marching
+            FROM " . TB_PREFIX . "movement m
+            JOIN " . TB_PREFIX . "attacks a ON m.ref = a.id
+            WHERE m.from = $wid AND m.sort_type = 3 AND m.proc = 0
+        ");
+        $marchingTotal = (int)($resMarching[0]['marching'] ?? 0);
+        $resQueued = $database->query_return("SELECT SUM(amt) as queued FROM " . TB_PREFIX . "training WHERE vref = $wid");
+        $queuedTotal = (int)($resQueued[0]['queued'] ?? 0);
+
+        $totalArmy = $atHomeTotal + $marchingTotal + $queuedTotal + $healingTotal;
+        $headroom = $maxTroops - $totalArmy;
+
+        $capacity = $bighospital > 0 ? $bighospital * 60 : $hospital * 30;
+        if ($headroom <= 0) {
+            // Army is at cap: if hospital is nearly full (>= 90%), discard lowest-value wounded to free space
+            if ($capacity > 0 && $storedWounded >= (int)floor($capacity * 0.90)) {
+                $lowest = end($woundedList);
+                $discardAmt = min((int)$lowest['amt'], max(1, (int)ceil($capacity * 0.20)));
+                $database->deductWounded($wid, (int)$lowest['unit'], $discardAmt);
+                $uName = self::getUnitName((int)$lowest['unit']);
+                return "Discarded {$discardAmt} wounded {$uName} to free full Hospital capacity ({$storedWounded}/{$capacity})";
+            }
+            return null;
+        }
+
+        // Update resource production to current timestamp
+        if (method_exists($database, 'updateResField')) {
+            $database->updateResField($wid);
+        }
+
+        $vRes = method_exists($database, 'getVillageFields') ? $database->getVillageFields($wid, 'wood, clay, iron, crop', false) : null;
+        $curWood = (float)($vRes['wood'] ?? $bot['wood'] ?? 0);
+        $curClay = (float)($vRes['clay'] ?? $bot['clay'] ?? 0);
+        $curIron = (float)($vRes['iron'] ?? $bot['iron'] ?? 0);
+        $curCrop = (float)($vRes['crop'] ?? $bot['crop'] ?? 0);
+
+        // Resource reservations (matching processTrain)
+        $resWood = $curWood;
+        $resClay = $curClay;
+        $resIron = $curIron;
+        $resCrop = $curCrop;
+
+        $settlerUnit = $tribe * 10;
+        $unitRow = $database->query_return("SELECT u{$settlerUnit} as s FROM " . TB_PREFIX . "units WHERE vref = $wid");
+        $homeSettlers = (int)($unitRow[0]['s'] ?? 0);
+        if ($homeSettlers >= 3) {
+            $resWood = max(0, $resWood - 750);
+            $resClay = max(0, $resClay - 750);
+            $resIron = max(0, $resIron - 750);
+            $resCrop = max(0, $resCrop - 750);
+        }
+
+        $hasChiefReserve = false;
+        if (!empty($activeConquest)) {
+            $chiefUnit = self::getChiefUnit($tribe);
+            if ($chiefUnit > 0) {
+                $cRow = $database->query_return("SELECT u{$chiefUnit} as c FROM " . TB_PREFIX . "units WHERE vref = $wid");
+                $homeChiefs = (int)($cRow[0]['c'] ?? 0);
+                $tRow = $database->query_return("SELECT SUM(amt) as queued FROM " . TB_PREFIX . "training WHERE vref = $wid AND unit = $chiefUnit");
+                $queuedChiefs = (int)($tRow[0]['queued'] ?? 0);
+                if ($homeChiefs < 1 && $queuedChiefs < 1) {
+                    $hasChiefReserve = true;
+                    $uChief = $GLOBALS['u' . $chiefUnit] ?? [];
+                    $resWood = max(0, $resWood - (int)($uChief['wood'] ?? 30000));
+                    $resClay = max(0, $resClay - (int)($uChief['clay'] ?? 30000));
+                    $resIron = max(0, $resIron - (int)($uChief['iron'] ?? 30000));
+                    $resCrop = max(0, $resCrop - (int)($uChief['crop'] ?? 30000));
+                }
+            }
+        }
+
+        $attri = $bighospital > 0 ? (float)($bid48[$bighospital]['attri'] ?? 1.0) : (float)($bid46[$hospital]['attri'] ?? 1.0);
+        $batchCap = ($pop >= 400) ? 60 : (($pop >= 200) ? 35 : 20);
+        $npcTried = false;
+        $healedLogs = [];
+        $typesProcessed = 0;
+
+        foreach ($woundedList as $entry) {
+            if ($typesProcessed >= 3 || $activeHealRows >= 8 || $headroom <= 0) {
+                break;
+            }
+
+            $unit = (int)$entry['unit'];
+            $avail = (int)$entry['amt'];
+            $uData = $entry['data'];
+            $uw = (int)($uData['wood'] ?? 0);
+            $uc = (int)($uData['clay'] ?? 0);
+            $ui = (int)($uData['iron'] ?? 0);
+            $ucr = (int)($uData['crop'] ?? 0);
+
+            $cost1W = (int)ceil($uw / 2);
+            $cost1C = (int)ceil($uc / 2);
+            $cost1I = (int)ceil($ui / 2);
+            $cost1Cr = (int)ceil($ucr / 2);
+
+            $canAfford = min(
+                $cost1W > 0 ? (int)floor($resWood / $cost1W) : 999,
+                $cost1C > 0 ? (int)floor($resClay / $cost1C) : 999,
+                $cost1I > 0 ? (int)floor($resIron / $cost1I) : 999,
+                $cost1Cr > 0 ? (int)floor($resCrop / $cost1Cr) : 999
+            );
+
+            if ($canAfford < 1 && !$npcTried && !$hasChiefReserve) {
+                $npcTried = true;
+                $uName = self::getUnitName($unit);
+                $npcLog = self::tryNpcTrade($bot, [$cost1W, $cost1C, $cost1I, $cost1Cr], "Heal {$uName}");
+                if ($npcLog !== null) {
+                    $curWood = (float)$bot['wood'];
+                    $curClay = (float)$bot['clay'];
+                    $curIron = (float)$bot['iron'];
+                    $curCrop = (float)$bot['crop'];
+                    $resWood = ($homeSettlers >= 3) ? max(0, $curWood - 750) : $curWood;
+                    $resClay = ($homeSettlers >= 3) ? max(0, $curClay - 750) : $curClay;
+                    $resIron = ($homeSettlers >= 3) ? max(0, $curIron - 750) : $curIron;
+                    $resCrop = ($homeSettlers >= 3) ? max(0, $curCrop - 750) : $curCrop;
+                    $canAfford = min(
+                        $cost1W > 0 ? (int)floor($resWood / $cost1W) : 999,
+                        $cost1C > 0 ? (int)floor($resClay / $cost1C) : 999,
+                        $cost1I > 0 ? (int)floor($resIron / $cost1I) : 999,
+                        $cost1Cr > 0 ? (int)floor($resCrop / $cost1Cr) : 999
+                    );
+                }
+            }
+
+            if ($canAfford < 1) {
+                continue;
+            }
+
+            $healAmt = min($avail, $canAfford, $headroom, $batchCap);
+            if ($healAmt <= 0) {
+                continue;
+            }
+
+            $totalW = (int)ceil($uw * $healAmt / 2);
+            $totalC = (int)ceil($uc * $healAmt / 2);
+            $totalI = (int)ceil($ui * $healAmt / 2);
+            $totalCr = (int)ceil($ucr * $healAmt / 2);
+
+            if ($totalW > $resWood || $totalC > $resClay || $totalI > $resIron || $totalCr > $resCrop) {
+                continue;
+            }
+
+            $each = (int)round(((int)($uData['time'] ?? 1200)) * $attri / $speed);
+            if ($each < 1) {
+                $each = 1;
+            }
+
+            if (method_exists($database, 'modifyResource')) {
+                if (!$database->modifyResource($wid, $totalW, $totalC, $totalI, $totalCr, 0)) {
+                    continue;
+                }
+            }
+
+            $database->deductWounded($wid, $unit, $healAmt);
+            $database->healUnit($wid, $unit, $healAmt, $each);
+
+            $resWood -= $totalW;
+            $resClay -= $totalC;
+            $resIron -= $totalI;
+            $resCrop -= $totalCr;
+            $headroom -= $healAmt;
+            $activeHealRows++;
+            $typesProcessed++;
+
+            $uName = self::getUnitName($unit);
+            $healedLogs[] = "+{$healAmt} {$uName} ({$each}s/unit)";
+        }
+
+        if (empty($healedLogs)) {
+            return null;
+        }
+
+        return "Healing queued in " . ($bighospital > 0 ? "Big Hospital" : "Hospital") . ": " . implode(', ', $healedLogs);
     }
 
     /**
@@ -1899,6 +2252,8 @@ class BotAI {
         $wsLvl = ($effectiveAgeDays >= 4.5) ? max(1, min(20, (int)floor(($effectiveAgeDays - 4.0) * 1.0))) : 0;
         $rsLvl = ($effectiveAgeDays >= 3.0) ? max(1, min(20, (int)floor(($effectiveAgeDays - 2.5) * 1.5))) : 0;
         $spLvl = ($tribe === 10 && $effectiveAgeDays >= 1.5) ? max(1, min(20, (int)floor(($effectiveAgeDays - 1.0) * 1.0))) : 0;
+        $hospGid = self::getHospitalGid($tribe);
+        $hospLvl = ($mbLvl >= 10 && $acLvl >= 15) ? max(1, min(20, (int)floor(($acLvl - 14) * 1.5))) : 0;
         $rpLvl = ($effectiveAgeDays >= 2.0) ? max(1, min(10, (int)floor(($effectiveAgeDays - 1.0) * 1.5))) : 1;
 
         // Build full SQL update for fdata
@@ -1928,8 +2283,16 @@ class BotAI {
             $setParts[] = "f38 = $spLvl, f38t = 51";
         }
 
+        // Hospital / Big Hospital (slot 19)
+        if ($hospLvl > 0) {
+            $setParts[] = "f19 = $hospLvl, f19t = $hospGid";
+        }
+
         // Clear unused / unbuilt slots: f19, f24, f29, f32..f38
-        $unusedSlots = [19, 24, 29, 32, 33, 34, 35, 36, 37];
+        $unusedSlots = [24, 29, 32, 33, 34, 35, 36, 37];
+        if ($hospLvl <= 0) {
+            $unusedSlots[] = 19;
+        }
         if (!($tribe === 10 && $spLvl > 0)) {
             $unusedSlots[] = 38;
         }
