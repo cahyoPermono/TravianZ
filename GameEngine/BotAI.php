@@ -1826,7 +1826,53 @@ class BotAI {
         }
 
         $trainCandidates = [];
-        if ($isEmergencyRecovery) {
+        if ($tribe === 7) {
+            // Suku Mesir (Egypt): Fokus Temple Guardian (63) untuk bertahan (bukan menyerang)
+            // dan Royal Chariot (66) untuk menyerang & bertahan.
+            // Armed Slave (61), Egyptian Fighter (62), dan Chariot (65) tidak dibuat.
+            if ($isEmergencyRecovery) {
+                $trainCandidates[63] = 80; // Temple Guardian (infanteri bertahan utama)
+                if ($enableCavalry && $stLevel >= 1) {
+                    $trainCandidates[66] = 20; // Royal Chariot (bisa bertahan dan menyerang)
+                }
+            } elseif ($isAmassingBastion || $isAmassingTroops) {
+                if ($enableCavalry && $stLevel >= 1) {
+                    $trainCandidates[66] = 65; // Royal Chariot (kavaleri serang & bertahan)
+                    $trainCandidates[63] = 25; // Temple Guardian (infanteri bertahan)
+                } else {
+                    $trainCandidates[63] = 100;
+                }
+                if ($wsLevel >= 1) {
+                    if (!empty($tribeUnits['ram'])) $trainCandidates[$tribeUnits['ram']] = 15;
+                    if (!empty($tribeUnits['catapult'])) $trainCandidates[$tribeUnits['catapult']] = 15;
+                }
+            } elseif (!empty($activeConquest)) {
+                $catUnit = $tribeUnits['catapult'] ?? 0;
+                $curCat = $catUnit > 0 ? (int)($res[0]['u' . $catUnit] ?? 0) : 0;
+                $targetCat = (int)($activeConquest['catapult_count'] ?? 25);
+
+                if ($targetCat > 0 && $curCat < $targetCat && $wsLevel >= 1) {
+                    $trainCandidates[$catUnit] = 85;
+                }
+                if ($enableCavalry && $stLevel >= 1) {
+                    $trainCandidates[66] = 80; // Royal Chariot sebagai pengawal serang
+                    $trainCandidates[63] = 20; // Temple Guardian untuk pertahanan desa
+                } else {
+                    $trainCandidates[63] = 100;
+                }
+            } else {
+                // Mode Normal: Fokus Temple Guardian (bertahan) & Royal Chariot (serang + bertahan)
+                $defenseSecure = ($standingDef >= $homeReserve);
+                $trainCandidates[63] = $defenseSecure ? 35 : 65; // Temple Guardian
+                if ($enableCavalry && $stLevel >= 1 && ($pop >= 50 || $effectiveAgeDays >= 0.8)) {
+                    $trainCandidates[66] = $defenseSecure ? 65 : 35; // Royal Chariot
+                }
+                if ($wsLevel >= 1 && ($pop >= 100 || $effectiveAgeDays >= 2.0)) {
+                    if (!empty($tribeUnits['ram'])) $trainCandidates[$tribeUnits['ram']] = 10;
+                    if (!empty($tribeUnits['catapult']) && $wsLevel >= 2) $trainCandidates[$tribeUnits['catapult']] = 8;
+                }
+            }
+        } elseif ($isEmergencyRecovery) {
             // Mode Darurat: Fokus prioritaskan pemulihan pertahanan desa
             if ($isBasicOffensive) {
                 $trainCandidates[$tribeUnits['basic']] = 60;
@@ -4772,7 +4818,7 @@ class BotAI {
             2  => ['inf_def', 'cav_light'],                   // Spearman, Paladin (EXCLUDES Clubswinger & Axeman!)
             3  => ['basic', 'cav_def', 'cav_heavy'],          // Phalanx, Druidrider, Haeduan
             6  => ['inf_adv', 'cav_light'],                   // Bowman, Steppe Rider
-            7  => ['inf_def', 'basic', 'cav_light'],          // Ash Warden, Slave Militia, Anhur Guard
+            7  => ['inf_adv', 'cav_heavy'],                   // Temple Guardian (u63), Royal Chariot (u66)
             8  => ['inf_def', 'basic'],                       // Shieldsworn, Hoplite
             9  => ['inf_def', 'basic'],                       // Huskarl, Thrall
             10 => ['inf_adv', 'inf_def', 'basic'],            // Pendekar Tombak, Pemanah Busur, Prajurit Keris
@@ -8396,9 +8442,9 @@ class BotAI {
             3 => [22, 24, 26, 27, 28],
             // Huns: Mercenary (51), Horse Archer (53), Steppe Rider (54), Hun Lancer (55), Elite Rider (56), Ram (57), Catapult (58).
             6 => [51, 53, 54, 55, 56, 57, 58],
-            // Egyptians: Khopesh Warrior (63), Resheph Chariot (66), Ram (67), Catapult (68).
-            // Slave (61) and Ash Warden (62) are low-attack / defensive.
-            7 => [63, 66, 67, 68],
+            // Egyptians: Royal Chariot (66), Ram (67), Catapult (68).
+            // Armed Slave (61), Egyptian Fighter (62), Temple Guardian (63), and Chariot (65) are NOT used for attacking.
+            7 => [66, 67, 68],
             // Spartans: Homoioi (73), Hippeis (76), Ram (77), Catapult (78), Spartan Hoplite (71).
             // Sentinel (72) and Spartan Rider (75) are defensive.
             8 => [73, 76, 77, 78, 71],
@@ -8429,7 +8475,7 @@ class BotAI {
             2  => [12, 15],        // Spearman, Paladin
             3  => [21, 25],        // Phalanx, Druidrider
             6  => [51],            // Hun Mercenary
-            7  => [61, 62, 65],    // Slave, Egyptian Fighter/Ash Warden, Anhur Guard
+            7  => [63, 66],        // Temple Guardian (infantry def), Royal Chariot (cavalry def/off)
             8  => [72, 75],        // Agoge Warrior, Spartan Rider
             9  => [83],            // Axeman / Shieldmaiden
             10 => [92],            // Prajurit Tombak
@@ -8487,7 +8533,7 @@ class BotAI {
                 2  => [11, 13],     // Clubswinger, Axeman
                 3  => [22],         // Swordsman ONLY! STRICTLY NO Phalanx (21)!
                 6  => [51],         // Hun Mercenary
-                7  => [63],         // Khopesh Warrior
+                7  => [],             // Temple Guardian (63) is strictly defensive; no offensive infantry trained
                 8  => [73, 71],     // Homoioi, Hoplite
                 9  => [81, 84, 83], // Viking Raider, Berserker, Axeman
                 10 => [91, 93],     // Pendekar Keris, Pemanah Busur Gendewa
