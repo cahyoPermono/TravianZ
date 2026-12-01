@@ -4381,7 +4381,7 @@ class BotAI {
         }
 
         // 1. Check hero record
-        $heroRow = $database->query_return("SELECT heroid, dead, health, inrevive, trainingtime, wref, points, attack, defence, attackbonus FROM " . TB_PREFIX . "hero WHERE uid = $uid LIMIT 1");
+        $heroRow = $database->query_return("SELECT heroid, unit, level, dead, health, inrevive, trainingtime, wref, points, attack, defence, attackbonus FROM " . TB_PREFIX . "hero WHERE uid = $uid LIMIT 1");
 
         if (empty($heroRow[0])) {
             // Auto-create starter hero
@@ -4407,34 +4407,69 @@ class BotAI {
             $logEvents[] = $statAllocLog;
         }
 
-        // 2. Auto-revive if dead
+        // Clean up damaged/desynced hero if health is 0, then let normal revive flow handle cost & timer
+        if ($isDead === 0 && $health <= 0) {
+            $database->query("UPDATE " . TB_PREFIX . "hero SET dead = 1, inrevive = 0, health = 0 WHERE uid = $uid");
+            $database->query("UPDATE " . TB_PREFIX . "units SET hero = 0 WHERE vref = $wid");
+            $isDead = 1;
+            $inRevive = 0;
+            $logEvents[] = "Cleared wounded hero (0% HP)";
+        }
+
+        // 2. Auto-revive if dead (same resource cost & revive time formula as players)
         if ($isDead === 1) {
             if ($inRevive === 1) {
                 if ($trainingTime <= time()) {
                     // Ready to finish revival
+                    $reviveWid = ((int)($hero['wref'] ?? 0) > 0) ? (int)$hero['wref'] : $wid;
                     $database->query("UPDATE " . TB_PREFIX . "hero SET dead = 0, inrevive = 0, health = 100, lastupdate = " . time() . " WHERE uid = $uid");
-                    $database->query("UPDATE " . TB_PREFIX . "units SET hero = 1 WHERE vref = $wid");
+                    $database->query("UPDATE " . TB_PREFIX . "units SET hero = 1 WHERE vref = $reviveWid");
                     $logEvents[] = "Hero revive completed (100% HP, back in garrison)";
                     return implode(' | ', $logEvents);
                 }
                 $logEvents[] = "Hero in revival (" . max(0, $trainingTime - time()) . "s remaining)";
                 return implode(' | ', $logEvents);
             } else {
-                // Queue auto-revive (default 180s = 3 minutes)
-                $reviveDuration = defined('BOT_AI_REVIVE_DURATION') ? (int)BOT_AI_REVIVE_DURATION : 180;
-                $readyTime = time() + $reviveDuration;
+                $heroUnit = (int)($hero['unit'] ?? 0);
+                $heroLevel = (int)($hero['level'] ?? 0);
+                $req = self::getHeroReviveRequirements($heroUnit, $heroLevel, $uid, $wid);
+
+                $vRes = method_exists($database, 'getVillageFields')
+                    ? $database->getVillageFields($wid, 'wood, clay, iron, crop', false)
+                    : null;
+                $curWood = (float)($vRes['wood'] ?? $bot['wood'] ?? 0);
+                $curClay = (float)($vRes['clay'] ?? $bot['clay'] ?? 0);
+                $curIron = (float)($vRes['iron'] ?? $bot['iron'] ?? 0);
+                $curCrop = (float)($vRes['crop'] ?? $bot['crop'] ?? 0);
+
+                if ($curWood < $req['wood'] || $curClay < $req['clay'] || $curIron < $req['iron'] || $curCrop < $req['crop']) {
+                    $npcLog = self::tryNpcTrade($bot, [$req['wood'], $req['clay'], $req['iron'], $req['crop']], "Revive hero lvl {$heroLevel}");
+                    if ($npcLog !== null) {
+                        $curWood = (float)($bot['wood'] ?? $curWood);
+                        $curClay = (float)($bot['clay'] ?? $curClay);
+                        $curIron = (float)($bot['iron'] ?? $curIron);
+                        $curCrop = (float)($bot['crop'] ?? $curCrop);
+                        $logEvents[] = $npcLog;
+                    }
+                }
+
+                if ($curWood < $req['wood'] || $curClay < $req['clay'] || $curIron < $req['iron'] || $curCrop < $req['crop']) {
+                    // Save resources naturally until enough to revive
+                    return !empty($logEvents) ? implode(' | ', $logEvents) : null;
+                }
+
+                if (method_exists($database, 'modifyResource')) {
+                    $paid = $database->modifyResource($wid, $req['wood'], $req['clay'], $req['iron'], $req['crop'], 0);
+                    if ($paid === false) {
+                        return !empty($logEvents) ? implode(' | ', $logEvents) : null;
+                    }
+                }
+
+                $readyTime = time() + $req['time'];
                 $database->query("UPDATE " . TB_PREFIX . "hero SET inrevive = 1, trainingtime = $readyTime, wref = $wid WHERE uid = $uid");
-                $logEvents[] = "Hero auto-revival started (ready in {$reviveDuration}s)";
+                $logEvents[] = "Hero revival started (cost: {$req['wood']}/{$req['clay']}/{$req['iron']}/{$req['crop']}, ready in {$req['time']}s)";
                 return implode(' | ', $logEvents);
             }
-        }
-
-        // Clean up damaged/desynced hero if health is 0
-        if ($health <= 0) {
-            $database->query("UPDATE " . TB_PREFIX . "hero SET dead = 1, inrevive = 1, trainingtime = " . (time() + 180) . ", wref = $wid WHERE uid = $uid");
-            $database->query("UPDATE " . TB_PREFIX . "units SET hero = 0 WHERE vref = $wid");
-            $logEvents[] = "Cleared wounded hero and queued revival";
-            return implode(' | ', $logEvents);
         }
 
         // 3. Auto Adventure (throttled: only if hero is at home, healthy >= 50% HP, cooldown elapsed, and T4 adventure enabled)
@@ -4481,6 +4516,86 @@ class BotAI {
         }
 
         return !empty($logEvents) ? implode(' | ', $logEvents) : null;
+    }
+
+    /**
+     * Calculate hero revive resource cost and training time using the exact same
+     * formula as players (Templates/Build/37_revive.tpl + GameEngine/Data/hero_full.php).
+     *
+     * @param int $unit Hero unit ID
+     * @param int $level Hero level
+     * @param int $uid User ID (for artifact influence)
+     * @param int $wid Village ID (for Hero's Mansion discount & artifact influence)
+     * @return array{wood:int, clay:int, iron:int, crop:int, time:int}
+     */
+    public static function getHeroReviveRequirements(int $unit, int $level, int $uid, int $wid): array {
+        global $database;
+
+        static $heroFullData = null;
+        if ($heroFullData === null) {
+            $heroFullFile = __DIR__ . '/Data/hero_full.php';
+            if (file_exists($heroFullFile)) {
+                include $heroFullFile;
+            }
+            $unitIds = [
+                1, 2, 3, 5, 6,
+                11, 12, 13, 15, 16,
+                21, 22, 24, 25, 26,
+                51, 53, 54, 55, 56,
+                61, 62, 63, 65, 66,
+                71, 72, 73, 75, 76,
+                81, 83, 84, 85, 86,
+                91, 92, 93, 95, 96,
+            ];
+            $heroFullData = [];
+            foreach ($unitIds as $id) {
+                $varName = 'h' . $id . '_full';
+                if (isset($$varName) && is_array($$varName)) {
+                    $heroFullData[$id] = $$varName;
+                }
+            }
+        }
+
+        $levelKey = ($level <= 60) ? max(0, $level) : 60;
+        $heroLevelData = $heroFullData[$unit][$levelKey] ?? null;
+        if (!$heroLevelData) {
+            if (!isset($GLOBALS['u' . $unit]) && file_exists(__DIR__ . '/Data/unitdata.php')) {
+                include_once __DIR__ . '/Data/unitdata.php';
+            }
+            $baseU = $GLOBALS['u' . $unit] ?? ['wood' => 100, 'clay' => 100, 'iron' => 100, 'crop' => 100, 'time' => 1000];
+            $heroLevelData = [
+                'wood' => (int)($baseU['wood'] * 2),
+                'clay' => (int)($baseU['clay'] * 2),
+                'iron' => (int)($baseU['iron'] * 2),
+                'crop' => (int)($baseU['crop'] * 2),
+                'time' => (int)($baseU['time'] * 2 * ($levelKey + 1)),
+            ];
+        }
+
+        $speed = defined('SPEED') ? max(1, (float)SPEED) : 1;
+        $rawTime = (float)($heroLevelData['time'] ?? 0) / $speed;
+        if (isset($database) && is_object($database) && method_exists($database, 'getArtifactsValueInfluence')) {
+            $timeToTrain = (float)$database->getArtifactsValueInfluence($uid, $wid, 5, $rawTime);
+        } else {
+            $timeToTrain = $rawTime;
+        }
+
+        $mansionLevel = self::getBuildingLevel($wid, 37);
+        $discountRate = defined('HERO_MANSION_REVIVE_DISCOUNT') ? (float)HERO_MANSION_REVIVE_DISCOUNT : 0.025;
+        $mansionDiscount = min(0.50, $mansionLevel * $discountRate);
+        if ($mansionDiscount > 0) {
+            $timeToTrain = max(1, (int)round($timeToTrain * (1 - $mansionDiscount)));
+        } else {
+            $timeToTrain = max(1, (int)round($timeToTrain));
+        }
+
+        return [
+            'wood' => (int)($heroLevelData['wood'] ?? 0),
+            'clay' => (int)($heroLevelData['clay'] ?? 0),
+            'iron' => (int)($heroLevelData['iron'] ?? 0),
+            'crop' => (int)($heroLevelData['crop'] ?? 0),
+            'time' => $timeToTrain,
+        ];
     }
 
     /**
