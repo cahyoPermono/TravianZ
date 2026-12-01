@@ -277,9 +277,12 @@ class BotAI {
             }
 
             // 7. Automated Bastion Warfare (Benteng Kuno: Attack, Occupy, Defend, Counter-Attack)
-            $bastionResult = self::processBastionWarfare($bot);
-            if ($bastionResult) {
-                $botLogs[] = "Bastion: " . $bastionResult;
+            // Dinonaktifkan secara default agar bot tidak menyerang Benteng Kuno (0|0).
+            if (self::getConfig('BOT_AI_BASTION_WARFARE_ENABLED', false) === true) {
+                $bastionResult = self::processBastionWarfare($bot);
+                if ($bastionResult) {
+                    $botLogs[] = "Bastion: " . $bastionResult;
+                }
             }
 
             // 8. Automated Player Oasis Conquest (Rebut Oasis Milik Player Manusia; abaikan Oasis milik Bot)
@@ -3120,13 +3123,15 @@ class BotAI {
             return null;
         }
 
-        // Ketika Event Benteng Kuno (Ancient Bastion) sedang aktif:
+        // Ketika Event Benteng Kuno (Ancient Bastion) sedang aktif & Bastion Warfare bot diaktifkan:
         // Seluruh misi penaklukan desa pemain biasa ditunda agar bot fokus penuh pada perebutan Benteng Kuno di (0|0).
-        if (!class_exists('Bastion')) {
-            @include_once __DIR__ . '/Bastion.php';
-        }
-        if (class_exists('Bastion') && Bastion::isEventActive()) {
-            return "Benteng Kuno sedang aktif: misi penaklukan desa pemain ditunda demi fokus perebutan Benteng Kuno.";
+        if (self::getConfig('BOT_AI_BASTION_WARFARE_ENABLED', false) === true) {
+            if (!class_exists('Bastion')) {
+                @include_once __DIR__ . '/Bastion.php';
+            }
+            if (class_exists('Bastion') && Bastion::isEventActive()) {
+                return "Benteng Kuno sedang aktif: misi penaklukan desa pemain ditunda demi fokus perebutan Benteng Kuno.";
+            }
         }
 
         $maxVillages = (int)self::getConfig('BOT_AI_MAX_VILLAGES', 2);
@@ -3554,6 +3559,7 @@ class BotAI {
         $prioritizePlayers = (bool)self::getConfig('BOT_AI_CONQUEST_PRIORITIZE_PLAYERS', true);
         $botAlliance = (int)($bot['alliance'] ?? 0);
 
+        $bastionWref = class_exists('Bastion') ? Bastion::BASTION_WREF : 20201;
         $candidates = $database->query_return("
             SELECT v.wref, v.name as vname, v.owner, v.pop, v.capital, v.loyalty,
                    u.username, u.tribe as dtribe, u.alliance as dally, u.access, u.protect, u.is_bot, u.email, u.desc1, u.desc2,
@@ -3561,13 +3567,15 @@ class BotAI {
             FROM " . TB_PREFIX . "vdata v
             JOIN " . TB_PREFIX . "users u ON v.owner = u.id
             WHERE v.wref != $wid
+              AND v.wref != $bastionWref
               AND v.owner != $uid
               AND v.capital = 0
               AND v.name != 'WW Buildingplan'
               AND v.owner > 4
-              AND u.id NOT IN (1, 2, 4, 5)
-              AND u.username != 'Gembong Bandit'
+              AND u.id NOT IN (1, 2, 4, 5, 91016)
+              AND u.username NOT IN ('Gembong Bandit', 'Klan Assassin', 'Penjaga Kuno')
               AND u.email NOT LIKE '%bandit@system%'
+              AND u.email NOT LIKE '%assassin@syndicate%'
               AND v.wref NOT IN (SELECT wref FROM " . TB_PREFIX . "bandit_camps WHERE status = 1)
               AND u.access != 0 AND " . ((defined('ADMIN_ALLOW_INCOMING_RAIDS') && ADMIN_ALLOW_INCOMING_RAIDS) ? "(u.access < 8 OR u.access = 9)" : "u.access < 8") . "
               AND (u.protect IS NULL OR u.protect < " . time() . ")
@@ -3583,7 +3591,7 @@ class BotAI {
 
         foreach ($candidates as $cand) {
             $toWid = (int)$cand['wref'];
-            if (self::isBanditTarget($toWid)) continue;
+            if (self::isProtectedSpecialTarget($toWid)) continue;
             $toCoor = $database->getCoor($toWid);
             if (!$toCoor) continue;
             $dist = self::getDistance($fromX, $fromY, (int)$toCoor['x'], (int)$toCoor['y']);
@@ -4093,19 +4101,22 @@ class BotAI {
                     $adminRaids = (defined('ADMIN_ALLOW_INCOMING_RAIDS') && ADMIN_ALLOW_INCOMING_RAIDS);
                     $accessClause = $adminRaids ? "(u.access < 8 OR u.access = 9)" : "u.access < 8";
 
+                    $bastionWref = class_exists('Bastion') ? Bastion::BASTION_WREF : 20201;
                     $candidates = $database->query_return("
                         SELECT v.wref, v.name as vname, u.alliance as dally, u.is_bot, u.email, u.desc1, u.desc2, u.username,
                                (SELECT COUNT(*) FROM " . TB_PREFIX . "vdata WHERE owner = v.owner) as owner_villages
                         FROM " . TB_PREFIX . "vdata v
                         JOIN " . TB_PREFIX . "users u ON v.owner = u.id
                         WHERE v.wref != $wid
+                          AND v.wref != $bastionWref
                           AND v.owner != $uid
                           AND v.capital = 0
                           AND v.name != 'WW Buildingplan'
                           AND v.owner > 4
-                          AND u.id NOT IN (1, 2, 4, 5)
-                          AND u.username != 'Gembong Bandit'
+                          AND u.id NOT IN (1, 2, 4, 5, 91016)
+                          AND u.username NOT IN ('Gembong Bandit', 'Klan Assassin', 'Penjaga Kuno')
                           AND u.email NOT LIKE '%bandit@system%'
+                          AND u.email NOT LIKE '%assassin@syndicate%'
                           AND v.wref NOT IN (SELECT wref FROM " . TB_PREFIX . "bandit_camps WHERE status = 1)
                           AND u.access != 0 AND {$accessClause}
                           AND (u.protect IS NULL OR u.protect < " . time() . ")
@@ -4115,7 +4126,7 @@ class BotAI {
                     $botTargetCount = 0;
                     if (!empty($candidates)) {
                         foreach ($candidates as $cand) {
-                            if (self::isBanditTarget((int)$cand['wref'])) continue;
+                            if (self::isProtectedSpecialTarget((int)$cand['wref'])) continue;
                             if ((int)$cand['owner_villages'] <= 1) continue;
                             if ($botAlliance > 0 && (int)($cand['dally'] ?? 0) === $botAlliance) continue;
                             $toCoor = $database->getCoor((int)$cand['wref']);
@@ -5044,6 +5055,9 @@ class BotAI {
      * Works for both alliance bots and solo bots.
      */
     public static function isBastionContestingBot(array $bot): bool {
+        if (self::getConfig('BOT_AI_BASTION_WARFARE_ENABLED', false) !== true) {
+            return false;
+        }
         if (!class_exists('Bastion')) {
             require_once __DIR__ . '/Bastion.php';
         }
@@ -5588,9 +5602,10 @@ class BotAI {
             WHERE v.wref != $wid
               AND v.wref != $bastionWref
               AND v.owner != $uid
-              AND u.id NOT IN (1, 2, 4, 5)
-              AND u.username != 'Gembong Bandit'
+              AND u.id NOT IN (1, 2, 4, 5, 91016)
+              AND u.username NOT IN ('Gembong Bandit', 'Klan Assassin', 'Penjaga Kuno')
               AND u.email NOT LIKE '%bandit@system%'
+              AND u.email NOT LIKE '%assassin@syndicate%'
               AND (u.is_bot = 0 OR u.is_bot IS NULL)
               AND u.email NOT LIKE '%@bot.travianz%'
               AND u.desc1 NOT LIKE '%[#BOT]%'
@@ -5621,8 +5636,8 @@ class BotAI {
                     continue;
                 }
 
-                // 2. Skip bandit targets
-                if (self::isBanditTarget($targetWid)) {
+                // 2. Skip bandit, assassin sanctuary, and bastion targets
+                if (self::isProtectedSpecialTarget($targetWid)) {
                     continue;
                 }
 
@@ -6007,21 +6022,22 @@ class BotAI {
                       AND v.wref != $wid
                       AND v.wref != $bastionWref
                       AND v.owner != $uid
-                      AND u.id NOT IN (1, 2, 4, 5)
-                      AND u.username != 'Gembong Bandit'
+                      AND u.id NOT IN (1, 2, 4, 5, 91016)
+                      AND u.username NOT IN ('Gembong Bandit', 'Klan Assassin', 'Penjaga Kuno')
                       AND u.email NOT LIKE '%bandit@system%'
+                      AND u.email NOT LIKE '%assassin@syndicate%'
                       AND v.wref NOT IN (SELECT wref FROM " . TB_PREFIX . "bandit_camps WHERE status = 1)
                       AND u.access != 0
                       AND $adminRaidSql
-                      AND u.protect < " . time()
-                );
+                      AND u.protect < " . time() . "
+                ");
 
                 if (!empty($targetVillages)) {
                     $validPlayerRevenge = [];
                     $validBotRevenge = [];
 
                     foreach ($targetVillages as $tgt) {
-                        if (self::isBanditTarget((int)$tgt['wref'])) {
+                        if (self::isProtectedSpecialTarget((int)$tgt['wref'])) {
                             continue;
                         }
                         if (in_array($tgt['username'], $protectedList, true)) {
@@ -6188,14 +6204,15 @@ class BotAI {
                 WHERE v.wref != $wid
                   AND v.wref != $bastionWref
                   AND v.owner != $uid
-                  AND u.id NOT IN (1, 2, 4, 5)
-                  AND u.username != 'Gembong Bandit'
+                  AND u.id NOT IN (1, 2, 4, 5, 91016)
+                  AND u.username NOT IN ('Gembong Bandit', 'Klan Assassin', 'Penjaga Kuno')
                   AND u.email NOT LIKE '%bandit@system%'
+                  AND u.email NOT LIKE '%assassin@syndicate%'
                   AND v.wref NOT IN (SELECT wref FROM " . TB_PREFIX . "bandit_camps WHERE status = 1)
                   AND u.access != 0
                   AND $adminRaidSql
-                  AND u.protect < " . time()
-            );
+                  AND u.protect < " . time() . "
+            ");
 
             if (empty($targets) && empty($pendingBotRevengeTarget)) {
                 return null;
@@ -6247,7 +6264,7 @@ class BotAI {
 
             if (!empty($targets)) {
                 foreach ($targets as $tgt) {
-                    if (self::isBanditTarget((int)$tgt['wref'])) {
+                    if (self::isProtectedSpecialTarget((int)$tgt['wref'])) {
                         continue;
                     }
                     if (in_array($tgt['username'], $protectedList, true)) {
@@ -6499,7 +6516,7 @@ class BotAI {
             }
         }
 
-        if ($totalDispatched <= 0 || self::isBanditTarget((int)$target['wref'])) {
+        if ($totalDispatched <= 0 || self::isProtectedSpecialTarget((int)$target['wref'])) {
             return null;
         }
 
@@ -6598,6 +6615,20 @@ class BotAI {
         // Reinforcements (type 2) are always allowed
         if ($attackType === 2) {
             return null;
+        }
+
+        // 0. Special system/event targets (Assassin Sanctuary, Benteng Kuno, Bandit Camps)
+        if ($targetWid > 0) {
+            $specialType = self::getSpecialTargetType($targetWid);
+            if ($specialType === 'assassin') {
+                return 'adalah Kuil Bayangan (Assassin Sanctuary) yang dilindungi dari serangan bot';
+            }
+            if ($specialType === 'bastion') {
+                return 'adalah Benteng Kuno (0|0) yang dilindungi dari serangan bot';
+            }
+            if ($specialType === 'bandit') {
+                return 'adalah Sarang Bandit / World Boss yang dilindungi dari serangan bot';
+            }
         }
 
         if ($targetOwner <= 0 && $targetWid > 0) {
@@ -6719,11 +6750,14 @@ class BotAI {
                     ORDER BY v.pop DESC
                 ");
                 if (!empty($tVils)) {
-                    $targetVillages = array_values(array_filter($tVils, function($tv) {
-                        return !BotAI::isBanditTarget((int)$tv['wref']);
+                    $targetVillages = array_values(array_filter($tVils, function($tv) use ($attackType) {
+                        if ($attackType === 2) {
+                            return !BotAI::isBanditTarget((int)$tv['wref']);
+                        }
+                        return !BotAI::isProtectedSpecialTarget((int)$tv['wref']);
                     }));
                     if (empty($targetVillages)) {
-                        return ['status' => 'error', 'message' => "Aliansi target tidak memiliki desa yang valid (konten bandit diabaikan)."];
+                        return ['status' => 'error', 'message' => "Aliansi target tidak memiliki desa yang valid (konten khusus/bandit diabaikan)."];
                     }
                     if ($attackType !== 2) {
                         $beforeProtectCount = count($targetVillages);
@@ -6776,6 +6810,15 @@ class BotAI {
 
             if (self::isBanditTarget((int)$singleTarget['wref'])) {
                 return ['status' => 'error', 'message' => "Target adalah Sarang Bandit / World Boss! Konten PvE Bandit hanya untuk pemain asli."];
+            }
+            if ($attackType !== 2 && self::isProtectedSpecialTarget((int)$singleTarget['wref'])) {
+                $specialType = self::getSpecialTargetType((int)$singleTarget['wref']);
+                if ($specialType === 'assassin') {
+                    return ['status' => 'error', 'message' => "Target adalah Kuil Bayangan (Assassin Sanctuary) yang dilindungi dari serangan bot."];
+                }
+                if ($specialType === 'bastion') {
+                    return ['status' => 'error', 'message' => "Target adalah Benteng Kuno (0|0) yang dilindungi dari serangan bot."];
+                }
             }
 
             $targetOwner = (int)$singleTarget['owner'];
@@ -7342,6 +7385,13 @@ class BotAI {
         $targetWid = (int)$targetVillage['wref'];
         if (self::isBanditTarget($targetWid)) {
             return ['status' => 'error', 'message' => "Target adalah Sarang Bandit / World Boss! Konten PvE Bandit hanya untuk pemain asli."];
+        }
+        $specialType = self::getSpecialTargetType($targetWid);
+        if ($specialType === 'assassin') {
+            return ['status' => 'error', 'message' => "Target adalah Kuil Bayangan (Assassin Sanctuary) yang dilindungi dari serangan bot."];
+        }
+        if ($specialType === 'bastion') {
+            return ['status' => 'error', 'message' => "Target adalah Benteng Kuno (0|0) yang dilindungi dari serangan bot."];
         }
         $protReason = self::getTargetProtectionReason($targetWid, (int)$targetVillage['owner'], (string)$targetVillage['username'], 3);
         if ($protReason !== null) {
@@ -8033,6 +8083,80 @@ class BotAI {
               AND (u.is_bot = 1 OR u.email LIKE '%@bot.travianz%' OR u.desc1 LIKE '%[#BOT]%' OR u.desc2 LIKE '%[#BOT]%' OR u.username LIKE 'Bot_%')
         ");
         return (int)($res[0]['cnt'] ?? 0);
+    }
+
+    /**
+     * Identify if a village belongs to a protected special/system target
+     * ('bandit', 'assassin', or 'bastion'), or null if it is a normal village.
+     */
+    public static function getSpecialTargetType(int $wref): ?string {
+        global $database;
+        $wref = (int)$wref;
+        if ($wref <= 0) {
+            return null;
+        }
+
+        if (self::isBanditTarget($wref)) {
+            return 'bandit';
+        }
+
+        $bastionWref = class_exists('Bastion') ? Bastion::BASTION_WREF : 20201;
+        if ($wref === $bastionWref) {
+            return 'bastion';
+        }
+
+        static $specialMap = null;
+        static $lastSpecialCheck = 0;
+        $now = time();
+        if ($specialMap === null || ($now - $lastSpecialCheck) > 30) {
+            $specialMap = [];
+            $specialMap[$bastionWref] = 'bastion';
+
+            // Check Penjaga Kuno & Klan Assassin owners in vdata/users
+            $ownerRows = $database->query_return("
+                SELECT v.wref, u.id AS uid, u.username, u.email
+                FROM " . TB_PREFIX . "vdata v
+                JOIN " . TB_PREFIX . "users u ON v.owner = u.id
+                WHERE u.id = 91016
+                   OR u.username IN ('Penjaga Kuno', 'Klan Assassin')
+                   OR u.email LIKE '%assassin@syndicate%'
+            ");
+            if (!empty($ownerRows)) {
+                foreach ($ownerRows as $r) {
+                    $rWref = (int)$r['wref'];
+                    $uname = (string)($r['username'] ?? '');
+                    $uemail = (string)($r['email'] ?? '');
+                    if ((int)$r['uid'] === 91016 || $uname === 'Penjaga Kuno') {
+                        $specialMap[$rWref] = 'bastion';
+                    } elseif ($uname === 'Klan Assassin' || stripos($uemail, 'assassin@syndicate') !== false) {
+                        $specialMap[$rWref] = 'assassin';
+                    }
+                }
+            }
+
+            // Safely check assassin_sanctuary table if it exists
+            $tableCheck = @$database->query_return("SHOW TABLES LIKE '" . TB_PREFIX . "assassin_sanctuary'");
+            if (!empty($tableCheck)) {
+                $sancRows = @$database->query_return("SELECT wref FROM " . TB_PREFIX . "assassin_sanctuary WHERE status = 1");
+                if (!empty($sancRows)) {
+                    foreach ($sancRows as $sr) {
+                        $specialMap[(int)$sr['wref']] = 'assassin';
+                    }
+                }
+            }
+
+            $lastSpecialCheck = $now;
+        }
+
+        return $specialMap[$wref] ?? null;
+    }
+
+    /**
+     * Check if a village is a protected special/system target
+     * (Bandit Camp, Assassin Sanctuary, or Benteng Kuno).
+     */
+    public static function isProtectedSpecialTarget(int $wref): bool {
+        return self::getSpecialTargetType($wref) !== null;
     }
 
     /**
