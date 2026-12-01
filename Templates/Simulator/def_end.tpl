@@ -20,111 +20,28 @@
 					    <td class="research"></td>
 				    </tr>
                     <?php
-                    if(in_array(1,$target)) {
-					if(isset($_POST['wall1']) && $_POST['wall1'] != 0){
-					$wall1 = $_POST['wall1'];
-					}else{
-					$wall1 = 0;
-					}
-                    echo "<tr>
-						    <td class=\"ico\"><img src=\"img/x.gif\" class=\"unit uwall\" alt=\"City Wall\" title=\"City Wall\" /></td>
-						    <td class=\"desc\">City Wall</td>
-						    <td class=\"value\"><input class=\"text\" type=\"text\" name=\"wall1\" value=\"$wall1\" maxlength=\"2\" title=\"level City Wall\" /></td>
-						    <td class=\"research\"></td>
-				    	</tr>";
-                    }
-                    if(in_array(2,$target)) {
-					if(isset($_POST['wall2']) && $_POST['wall2'] != 0){
-					$wall2 = $_POST['wall2'];
-					}else{
-					$wall2 = 0;
-					}
-                    echo "<tr>
-						    <td class=\"ico\"><img src=\"img/x.gif\" class=\"unit ubarr\" alt=\"Earth Wall\" title=\"Earth Wall\" /></td>
-
-						    <td class=\"desc\">Earth Wall</td>
-						    <td class=\"value\"><input class=\"text\" type=\"text\" name=\"wall2\" value=\"$wall2\" maxlength=\"2\" title=\"level Earth Wall\" /></td>
-						    <td class=\"research\"></td>
-					    </tr>";
-                    }
-                    if(in_array(3,$target)) {
-					if(isset($_POST['wall3']) && $_POST['wall3'] != 0){
-						$wall3 = $_POST['wall3'];
-					}else{
-					$wall3 = 0;
-					}
-                    echo "<tr>
-						    <td class=\"ico\"><img src=\"img/x.gif\" class=\"unit ustock\" alt=\"Palisade\" title=\"Palisade\" /></td>
-						    <td class=\"desc\">Palisade</td>
-						    <td class=\"value\"><input class=\"text\" type=\"text\" name=\"wall3\" value=\"$wall3\" maxlength=\"2\" title=\"level Palisade\" /></td>
-						    <td class=\"research\"></td>
-
-					    </tr>";
-                    }
-                    if(in_array(6,$target)) {
-					if(isset($_POST['wall6']) && $_POST['wall6'] != 0){
-					$wall6 = $_POST['wall6'];
-					}else{
-					$wall6 = 0;
-					}
-                    echo "<tr>
-						    <td class=\"ico\"><img src=\"img/x.gif\" class=\"unit uwall\" alt=\"Makeshift Wall\" title=\"Makeshift Wall\" /></td>
-						    <td class=\"desc\">Makeshift Wall</td>
-						    <td class=\"value\"><input class=\"text\" type=\"text\" name=\"wall6\" value=\"$wall6\" maxlength=\"2\" title=\"level Makeshift Wall\" /></td>
-						    <td class=\"research\"></td>
-				    	</tr>";
-                    }
-                    if(in_array(7,$target)) {
-					if(isset($_POST['wall7']) && $_POST['wall7'] != 0){
-					$wall7 = $_POST['wall7'];
-					}else{
-					$wall7 = 0;
-					}
-                    echo "<tr>
-						    <td class=\"ico\"><img src=\"img/x.gif\" class=\"unit uwall\" alt=\"Stone Wall\" title=\"Stone Wall\" /></td>
-						    <td class=\"desc\">Stone Wall</td>
-						    <td class=\"value\"><input class=\"text\" type=\"text\" name=\"wall7\" value=\"$wall7\" maxlength=\"2\" title=\"level Stone Wall\" /></td>
-						    <td class=\"research\"></td>
-				    	</tr>";
-                    }
-                    if(in_array(8,$target)) {
-					if(isset($_POST['wall8']) && $_POST['wall8'] != 0){
-					$wall8 = $_POST['wall8'];
-					}else{
-					$wall8 = 0;
-					}
-                    echo "<tr>
-						    <td class=\"ico\"><img src=\"img/x.gif\" class=\"unit uwall\" alt=\"Defensive Wall\" title=\"Defensive Wall\" /></td>
-						    <td class=\"desc\">Defensive Wall</td>
-						    <td class=\"value\"><input class=\"text\" type=\"text\" name=\"wall8\" value=\"$wall8\" maxlength=\"2\" title=\"level Defensive Wall\" /></td>
-						    <td class=\"research\"></td>
-				    	</tr>";
-                    }
-                    if(in_array(9,$target)) {
-					if(isset($_POST['wall9']) && $_POST['wall9'] != 0){
-					$wall9 = $_POST['wall9'];
-					}else{
-					$wall9 = 0;
-					}
-                    echo "<tr>
-						    <td class=\"ico\"><img src=\"img/x.gif\" class=\"unit uwall\" alt=\"Barricade\" title=\"Barricade\" /></td>
-						    <td class=\"desc\">Barricade</td>
-						    <td class=\"value\"><input class=\"text\" type=\"text\" name=\"wall9\" value=\"$wall9\" maxlength=\"2\" title=\"level Barricade\" /></td>
-						    <td class=\"research\"></td>
-				    	</tr>";
-                    }
-                    if(in_array(10,$target)) {
-					if(isset($_POST['wall10']) && $_POST['wall10'] != 0){
-					$wall10 = (int)$_POST['wall10'];
-					}else{
-					$wall10 = 0;
-					}
-                    echo "<tr>
-						    <td class=\"ico\"><img src=\"img/x.gif\" class=\"unit ubarr\" alt=\"Benteng Kedaton\" title=\"Benteng Kedaton\" /></td>
-						    <td class=\"desc\">Benteng Kedaton</td>
-						    <td class=\"value\"><input class=\"text\" type=\"text\" name=\"wall10\" value=\"$wall10\" maxlength=\"2\" title=\"level Benteng Kedaton\" /></td>
-						    <td class=\"research\"></td>
-					    </tr>";
+                    $wallDefs = [
+                        1  => ['uwall',  'City Wall'],
+                        2  => ['ubarr',  'Earth Wall'],
+                        3  => ['ustock', 'Palisade'],
+                        6  => ['uwall',  'Makeshift Wall'],
+                        7  => ['uwall',  'Stone Wall'],
+                        8  => ['uwall',  'Defensive Wall'],
+                        9  => ['uwall',  'Barricade'],
+                        10 => ['ubarr',  'Benteng Kedaton'],
+                    ];
+                    foreach ($wallDefs as $wTribe => [$wClass, $wLabel]) {
+                        if (!in_array($wTribe, $target)) {
+                            continue;
+                        }
+                        $wKey = 'wall' . $wTribe;
+                        $wVal = isset($_POST[$wKey]) ? (int)$_POST[$wKey] : (int)$form->getValue($wKey);
+                        echo "<tr>
+\t\t\t\t\t\t    <td class=\"ico\"><img src=\"img/x.gif\" class=\"unit {$wClass}\" alt=\"{$wLabel}\" title=\"{$wLabel}\" /></td>
+\t\t\t\t\t\t    <td class=\"desc\">{$wLabel}</td>
+\t\t\t\t\t\t    <td class=\"value\"><input class=\"text\" type=\"text\" name=\"{$wKey}\" value=\"{$wVal}\" maxlength=\"2\" title=\"level {$wLabel}\" /></td>
+\t\t\t\t\t\t    <td class=\"research\"></td>
+\t\t\t\t    \t</tr>";
                     }
                     ?>
                         <tr>

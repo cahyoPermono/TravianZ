@@ -1219,6 +1219,116 @@ if (!empty($paranormalData) && $paranormalData['total_troops'] > 0):
 <?php endif; ?>
 
 <?php
+// ======================== COMBAT SIMULATOR BUTTON (SCOUT / SURVIVING DEFENDERS) ========================
+if (!$isDefenderViewer) {
+    $simTargets = [];
+    $simUnits = [];
+
+    foreach ($defArray as $index => $value) {
+        if ($value == 0) continue;
+        $tribeId = (int)($index == 0 ? $targetTribe : $index);
+        if ($tribeId < 1 || $tribeId > 10) continue;
+        $startUid = ($tribeId - 1) * 10 + 1;
+        $troopsStart = $index * 21 + 35;
+
+        for ($k = 0; $k < 10; $k++) {
+            $sent = (int)($dataarray[$troopsStart + $k] ?? 0);
+            $dead = (int)($dataarray[$troopsStart + 10 + $k] ?? 0);
+            $alive = max(0, $sent - $dead);
+            if ($alive > 0) {
+                if (!in_array($tribeId, $simTargets, true)) {
+                    $simTargets[] = $tribeId;
+                }
+                $uKey = 'u' . ($startUid + $k);
+                $simUnits[$uKey] = ($simUnits[$uKey] ?? 0) + $alive;
+            }
+        }
+    }
+
+    if (!empty($nusReinfData)) {
+        for ($k = 0; $k < 10; $k++) {
+            $sentRaw = $nusReinfData['send'][$k] ?? '0';
+            $deadRaw = $nusReinfData['dead'][$k] ?? '0';
+            if (is_numeric($sentRaw)) {
+                $alive = max(0, (int)$sentRaw - (is_numeric($deadRaw) ? (int)$deadRaw : 0));
+                if ($alive > 0) {
+                    if (!in_array(10, $simTargets, true)) {
+                        $simTargets[] = 10;
+                    }
+                    $uKey = 'u' . (91 + $k);
+                    $simUnits[$uKey] = ($simUnits[$uKey] ?? 0) + $alive;
+                }
+            }
+        }
+    }
+
+    // For scout reports with 0 defender troops, still preselect the defender's tribe
+    $tTribeInt = (int)$targetTribe;
+    if (empty($simTargets) && ($isScoutNotice || $spy) && $tTribeInt >= 1 && $tTribeInt <= 10) {
+        $simTargets[] = $tTribeInt;
+    }
+
+    if (!empty($simTargets) && (($isScoutNotice || $spy) || !empty($simUnits))) {
+        $simParams = [
+            'from' => 'report',
+            'target' => implode(',', $simTargets),
+        ];
+
+        foreach ($simUnits as $uKey => $uAmt) {
+            $simParams[$uKey] = $uAmt;
+        }
+
+        // Parse wall & residence/palace level from scout report if available
+        $scoutText = is_string($spyData) ? $spyData : (string)($dataarray[269] ?? '');
+        if ($scoutText !== '') {
+            $wallTokens = ['RC_WALL_LEVEL'];
+            if (defined('RC_WALL_LEVEL')) {
+                $wallTokens[] = preg_quote((string)constant('RC_WALL_LEVEL'), '/');
+            }
+            if (preg_match('/(?:' . implode('|', $wallTokens) . ')[^0-9]*<b>(\d+)<\/b>/i', $scoutText, $wm)) {
+                $wLvl = (int)$wm[1];
+                if ($wLvl > 0) {
+                    $simParams['wall'] = $wLvl;
+                }
+            }
+
+            $palTokens = ['RC_RESIDENCE_LEVEL', 'RC_PALACE_LEVEL'];
+            if (defined('RC_RESIDENCE_LEVEL')) {
+                $palTokens[] = preg_quote((string)constant('RC_RESIDENCE_LEVEL'), '/');
+            }
+            if (defined('RC_PALACE_LEVEL')) {
+                $palTokens[] = preg_quote((string)constant('RC_PALACE_LEVEL'), '/');
+            }
+            if (preg_match('/(?:' . implode('|', $palTokens) . ')[^0-9]*<b>(\d+)<\/b>/i', $scoutText, $pm)) {
+                $pLvl = (int)$pm[1];
+                if ($pLvl > 0) {
+                    $simParams['palast'] = $pLvl;
+                }
+            }
+        }
+
+        // Include defender village population if it is a village (not oasis)
+        $defWref = (int)($dataarray[29] ?? 0);
+        if ($defWref > 0 && !$database->isVillageOases($defWref)) {
+            $defPop = (int)$database->getVillageField($defWref, 'pop');
+            if ($defPop > 0) {
+                $simParams['ew2'] = $defPop;
+            }
+        }
+
+        $simUrl = 'warsim.php?' . http_build_query($simParams, '', '&amp;');
+        ?>
+        <div style="margin: 10px 0 6px 0; text-align: right;">
+            <a href="<?php echo $simUrl; ?>" style="display: inline-block; padding: 6px 12px; background: linear-gradient(180deg, #83b81a 0%, #64950d 100%); border: 1px solid #4d7309; border-radius: 4px; color: #ffffff; font-weight: bold; font-size: 11px; text-decoration: none; box-shadow: 0 1px 2px rgba(0,0,0,0.15);">
+                🧮 Simulasi di Kalkulator Tempur
+            </a>
+        </div>
+        <?php
+    }
+}
+?>
+
+<?php
 // ======================== ECONOMIC BATTLE ANALYSIS ========================
 if (file_exists(dirname(__DIR__, 2) . '/GameEngine/BattleReportEconomy.php')) {
     require_once dirname(__DIR__, 2) . '/GameEngine/BattleReportEconomy.php';

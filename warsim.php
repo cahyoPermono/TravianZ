@@ -74,10 +74,16 @@ $battle->procSim($_POST);
 <form action="warsim.php" method="post">
 <?php
 $isFromBandit = (!empty($_GET['from']) && $_GET['from'] === 'bandit') || !empty($_POST['from_bandit']);
+$isFromReport = (!empty($_GET['from']) && $_GET['from'] === 'report') || !empty($_POST['from_report']);
 if ($isFromBandit): ?>
 <input type="hidden" name="from_bandit" value="1" />
 <div style="margin: 8px 0 12px 0; padding: 10px 14px; background: #eaf2f8; border-left: 4px solid #2980b9; border-radius: 4px; font-size: 11px; color: #2c3e50; line-height: 1.5;">
 	⚔️ <b>Simulasi Sarang Bandit:</b> Pasukan penjaga sarang bandit telah otomatis diisikan ke tabel <b>Defender (Nature)</b> di bawah. Silakan masukkan jumlah pasukan serang Anda di tabel <b>Attacker</b>, lalu klik tombol <b>OK</b> untuk menyimulasikan pertempuran!
+</div>
+<?php elseif ($isFromReport): ?>
+<input type="hidden" name="from_report" value="1" />
+<div style="margin: 8px 0 12px 0; padding: 10px 14px; background: #eef7ea; border-left: 4px solid #4e9a06; border-radius: 4px; font-size: 11px; color: #2c3e50; line-height: 1.5;">
+	🧮 <b>Simulasi dari Laporan:</b> Pasukan musuh<?php echo (!empty($_GET['wall']) || !empty($_GET['palast'])) ? ' beserta level pertahanan' : ''; ?> telah otomatis diisikan ke tabel <b>Defender</b> di bawah. Silakan masukkan jumlah pasukan serang Anda di tabel <b>Attacker</b>, lalu klik tombol <b>OK</b> untuk melihat hasil pertempuran!
 </div>
 <?php endif; ?>
 <?php
@@ -208,6 +214,25 @@ if (!empty($_GET['target'])) {
             $form->setValue('a2_' . substr($key, 1), (int)$value);
         }
     }
+
+    if (isset($_GET['wall']) && is_numeric($_GET['wall']) && !empty($parsedTargets)) {
+        $primaryWallTribe = (int)$parsedTargets[0];
+        if (in_array($primaryWallTribe, [1, 2, 3, 6, 7, 8, 9, 10], true)) {
+            $form->setValue('wall' . $primaryWallTribe, max(0, min(20, (int)$_GET['wall'])));
+        }
+    }
+    foreach ([1, 2, 3, 6, 7, 8, 9, 10] as $wTribe) {
+        if (isset($_GET['wall' . $wTribe]) && is_numeric($_GET['wall' . $wTribe])) {
+            $form->setValue('wall' . $wTribe, max(0, min(20, (int)$_GET['wall' . $wTribe])));
+        }
+    }
+}
+
+if (isset($_GET['ew2']) && is_numeric($_GET['ew2'])) {
+    $form->setValue('ew2', max(1, (int)$_GET['ew2']));
+}
+if (isset($_GET['palast']) && is_numeric($_GET['palast'])) {
+    $form->setValue('palast', max(0, min(20, (int)$_GET['palast'])));
 }
 
 if (isset($_GET['ktyp'])) {
