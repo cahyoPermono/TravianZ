@@ -241,8 +241,10 @@ trait AutomationStarvation {
         $totalKilledUnits = array_sum($killedUnits);
         $newCrop = 0;
 
+        $heroDied = false;
         // Determine whether the hero dies.
         if($starvingTroops[$heroType] > 0 && ($totalUnits == 0 || $totalUnits == $totalKilledUnits)){
+            $heroDied = true;
             $totalKilledUnits += $starvingTroops[$heroType];
             $totalUnits += $starvingTroops[$heroType];
             $heroOwner = ($type == 2) ? $starv['owner'] : $database->getVillageField(($type == 3 && $subtype == 1) ? $starvingTroops['to'] : $starvingTroops['from'], "owner");
@@ -256,6 +258,44 @@ trait AutomationStarvation {
 
         if($totalKilledUnits > 0) {
             $this->starvationApplyDatabaseChanges($starv, $starvingTroops, $type, $killedUnits, $totalUnits, $totalKilledUnits, $newCrop, $upkeep, $time);
+            $this->starvationSendNotice($starv, $starvingTroops, $type, $subtype, $tribe, $special, $killedUnits, $totalKilledUnits, $heroDied, $time);
+        }
+    }
+
+    /**
+     * Send a single summary notice when troops die from starvation.
+     */
+    private function starvationSendNotice($starv, $starvingTroops, $type, $subtype, $tribe, $special, array $killedUnits, int $totalKilledUnits, bool $heroDied, int $time) {
+        global $database;
+
+        $unitParts = [];
+        foreach ($killedUnits as $uKey => $qty) {
+            if ($qty <= 0) continue;
+            $unitIndex = $special ? ((int)$uKey + ($tribe - 1) * 10) : (int)$uKey;
+            $unitParts[] = $unitIndex . ':' . (int)$qty;
+        }
+
+        $vname = $starv['name'] ?? $database->getVillageField($starv['wref'], 'name');
+        $topic = 'Pasukan mati kelaparan di ' . addslashes((string)$vname) . ' (-' . $totalKilledUnits . ')';
+        $data = http_build_query([
+            'wref'  => (int)$starv['wref'],
+            'vname' => (string)$vname,
+            'type'  => (int)$type,
+            'total' => $totalKilledUnits,
+            'hero'  => $heroDied ? 1 : 0,
+            'units' => implode(',', $unitParts),
+        ]);
+
+        if ($type == 2 || $type == 1) {
+            $recipientUid = (int)$starv['owner'];
+        } else {
+            $fromWref = ($type == 3 && $subtype == 1) ? $starvingTroops['to'] : $starvingTroops['from'];
+            $recipientUid = (int)$database->getVillageField($fromWref, 'owner');
+        }
+
+        if ($recipientUid > 5) {
+            $ally = (int)$database->getUserField($recipientUid, 'alliance', 0);
+            $database->addNotice($recipientUid, (int)$starv['wref'], $ally, 29, $topic, $data, $time);
         }
     }
 
