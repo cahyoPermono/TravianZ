@@ -277,8 +277,8 @@ class BotAI {
             }
 
             // 7. Automated Bastion Warfare (Benteng Kuno: Attack, Occupy, Defend, Counter-Attack)
-            // Dinonaktifkan secara default agar bot tidak menyerang Benteng Kuno (0|0).
-            if (self::getConfig('BOT_AI_BASTION_WARFARE_ENABLED', false) === true) {
+            // Aktif otomatis saat Event Benteng Kuno berlangsung (processBastionWarfare memeriksa Bastion::isEventActive()).
+            if (self::getConfig('BOT_AI_BASTION_WARFARE_ENABLED', true) !== false) {
                 $bastionResult = self::processBastionWarfare($bot);
                 if ($bastionResult) {
                     $botLogs[] = "Bastion: " . $bastionResult;
@@ -3171,7 +3171,7 @@ class BotAI {
 
         // Ketika Event Benteng Kuno (Ancient Bastion) sedang aktif & Bastion Warfare bot diaktifkan:
         // Seluruh misi penaklukan desa pemain biasa ditunda agar bot fokus penuh pada perebutan Benteng Kuno di (0|0).
-        if (self::getConfig('BOT_AI_BASTION_WARFARE_ENABLED', false) === true) {
+        if (self::getConfig('BOT_AI_BASTION_WARFARE_ENABLED', true) !== false) {
             if (!class_exists('Bastion')) {
                 @include_once __DIR__ . '/Bastion.php';
             }
@@ -5216,7 +5216,7 @@ class BotAI {
      * Works for both alliance bots and solo bots.
      */
     public static function isBastionContestingBot(array $bot): bool {
-        if (self::getConfig('BOT_AI_BASTION_WARFARE_ENABLED', false) !== true) {
+        if (self::getConfig('BOT_AI_BASTION_WARFARE_ENABLED', true) === false) {
             return false;
         }
         if (!class_exists('Bastion')) {
@@ -5678,11 +5678,13 @@ class BotAI {
 
         // Ketika Event Benteng Kuno (Ancient Bastion) sedang aktif:
         // Misi pengintaian ke desa pemain ditangguhkan agar tidak mendistraksi pertahanan bot.
-        if (!class_exists('Bastion')) {
-            @include_once __DIR__ . '/Bastion.php';
-        }
-        if (class_exists('Bastion') && Bastion::isEventActive()) {
-            return "Benteng Kuno sedang aktif: pengintaian desa pemain ditunda.";
+        if (self::getConfig('BOT_AI_BASTION_WARFARE_ENABLED', true) !== false) {
+            if (!class_exists('Bastion')) {
+                @include_once __DIR__ . '/Bastion.php';
+            }
+            if (class_exists('Bastion') && Bastion::isEventActive()) {
+                return "Benteng Kuno sedang aktif: pengintaian desa pemain ditunda.";
+            }
         }
 
         if (self::getConfig('BOT_AI_SCOUT_ENABLED', true) === false) {
@@ -5939,11 +5941,13 @@ class BotAI {
         // Ketika Event Benteng Kuno (Ancient Bastion) sedang aktif:
         // Seluruh serangan rutin dan balas dendam ke pemain DITANGGUHKAN 100%!
         // Seluruh kekuatan militer bot dipusatkan penuh untuk merebut dan mempertahankan Benteng Kuno di (0|0).
-        if (!class_exists('Bastion')) {
-            @include_once __DIR__ . '/Bastion.php';
-        }
-        if (class_exists('Bastion') && Bastion::isEventActive()) {
-            return "Benteng Kuno sedang aktif: serangan ke pemain ditangguhkan, seluruh fokus militer dipusatkan untuk perang di (0|0).";
+        if (self::getConfig('BOT_AI_BASTION_WARFARE_ENABLED', true) !== false) {
+            if (!class_exists('Bastion')) {
+                @include_once __DIR__ . '/Bastion.php';
+            }
+            if (class_exists('Bastion') && Bastion::isEventActive()) {
+                return "Benteng Kuno sedang aktif: serangan ke pemain ditangguhkan, seluruh fokus militer dipusatkan untuk perang di (0|0).";
+            }
         }
 
         global $database;
@@ -6785,7 +6789,10 @@ class BotAI {
                 return 'adalah Kuil Bayangan (Assassin Sanctuary) yang dilindungi dari serangan bot';
             }
             if ($specialType === 'bastion') {
-                return 'adalah Benteng Kuno (0|0) yang dilindungi dari serangan bot';
+                if (!self::isBastionEventActive()) {
+                    return 'adalah Benteng Kuno (0|0) yang dilindungi dari serangan bot';
+                }
+                return null;
             }
             if ($specialType === 'bandit') {
                 return 'adalah Sarang Bandit / World Boss yang dilindungi dari serangan bot';
@@ -6915,6 +6922,9 @@ class BotAI {
                         if ($attackType === 2) {
                             return !BotAI::isBanditTarget((int)$tv['wref']);
                         }
+                        if (BotAI::getSpecialTargetType((int)$tv['wref']) === 'bastion' && BotAI::isBastionEventActive()) {
+                            return true;
+                        }
                         return !BotAI::isProtectedSpecialTarget((int)$tv['wref']);
                     }));
                     if (empty($targetVillages)) {
@@ -6977,7 +6987,7 @@ class BotAI {
                 if ($specialType === 'assassin') {
                     return ['status' => 'error', 'message' => "Target adalah Kuil Bayangan (Assassin Sanctuary) yang dilindungi dari serangan bot."];
                 }
-                if ($specialType === 'bastion') {
+                if ($specialType === 'bastion' && !self::isBastionEventActive()) {
                     return ['status' => 'error', 'message' => "Target adalah Benteng Kuno (0|0) yang dilindungi dari serangan bot."];
                 }
             }
@@ -8244,6 +8254,16 @@ class BotAI {
               AND (u.is_bot = 1 OR u.email LIKE '%@bot.travianz%' OR u.desc1 LIKE '%[#BOT]%' OR u.desc2 LIKE '%[#BOT]%' OR u.username LIKE 'Bot_%')
         ");
         return (int)($res[0]['cnt'] ?? 0);
+    }
+
+    /**
+     * Check if the Ancient Bastion (Benteng Kuno) event is currently active.
+     */
+    public static function isBastionEventActive(): bool {
+        if (!class_exists('Bastion')) {
+            @include_once __DIR__ . '/Bastion.php';
+        }
+        return class_exists('Bastion') && Bastion::isEventActive();
     }
 
     /**
