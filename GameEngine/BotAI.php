@@ -3068,6 +3068,38 @@ class BotAI {
             }
         }
 
+        // 1b. Guard: enforce expansion slot & max 1 Chief per village (home + queued + marching)
+        $unitRow = $database->query_return("SELECT u{$chiefUnit} as c FROM " . TB_PREFIX . "units WHERE vref = $wid LIMIT 1");
+        $homeChiefs = (int)($unitRow[0]['c'] ?? 0);
+        $trainRow = $database->query_return("SELECT SUM(amt) as queued FROM " . TB_PREFIX . "training WHERE vref = $wid AND unit = $chiefUnit");
+        $queuedChiefs = (int)($trainRow[0]['queued'] ?? 0);
+        $marchRow = $database->query_return("
+            SELECT COALESCE(SUM(a.t9), 0) as marching
+            FROM " . TB_PREFIX . "movement m
+            JOIN " . TB_PREFIX . "attacks a ON m.ref = a.id
+            WHERE m.from = $wid AND m.proc = 0 AND a.t9 > 0
+        ");
+        $marchingChiefs = (int)($marchRow[0]['marching'] ?? 0);
+        if (($homeChiefs + $queuedChiefs + $marchingChiefs) >= 1) {
+            return "Desa sudah memiliki {$chiefName} (di rumah: {$homeChiefs}, antrean: {$queuedChiefs}, perjalanan: {$marchingChiefs}); pelatihan dibatalkan";
+        }
+
+        $vExp = $database->query_return("SELECT exp1, exp2, exp3 FROM " . TB_PREFIX . "vdata WHERE wref = $wid LIMIT 1");
+        $usedExp = 0;
+        if (!empty($vExp[0])) {
+            if ((int)$vExp[0]['exp1'] > 0) $usedExp++;
+            if ((int)$vExp[0]['exp2'] > 0) $usedExp++;
+            if ((int)$vExp[0]['exp3'] > 0) $usedExp++;
+        }
+        $maxSlots = 0;
+        if ($palaceLevel >= 20 || $ccLevel >= 20) $maxSlots = 3;
+        elseif ($palaceLevel >= 15 || $ccLevel >= 15 || $rsLevel >= 20) $maxSlots = 2;
+        elseif ($effectiveLvl >= 10) $maxSlots = 1;
+        $freeSlots = max(0, $maxSlots - $usedExp);
+        if ($freeSlots < 1) {
+            return "Slot ekspansi desa sudah penuh ({$usedExp}/{$maxSlots} terpakai); tidak dapat melatih {$chiefName}";
+        }
+
         // 2. Check Academy research (tdata.t{$chiefUnit})
         $tdataRow = $database->query_return("SELECT t{$chiefUnit} FROM " . TB_PREFIX . "tdata WHERE vref = $wid LIMIT 1");
         $isResearched = !empty($tdataRow[0]['t' . $chiefUnit]);
