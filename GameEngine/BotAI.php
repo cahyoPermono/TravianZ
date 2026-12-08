@@ -1872,6 +1872,55 @@ class BotAI {
                     if (!empty($tribeUnits['catapult']) && $wsLevel >= 2) $trainCandidates[$tribeUnits['catapult']] = 8;
                 }
             }
+        } elseif ($tribe === 6) {
+            // Suku Hun: Fokus kavaleri saja (selain Scout Rider 52), tanpa infanteri (tanpa Hun Warrior 51).
+            // Pasukan normal: Steppe Rider (54), pasukan final: Elite Rider (56).
+            if ($isEmergencyRecovery) {
+                if ($enableCavalry && $stLevel >= 1) {
+                    $trainCandidates[54] = 80; // Steppe Rider
+                    if ($stLevel >= 3) {
+                        $trainCandidates[56] = 20; // Elite Rider
+                    }
+                }
+            } elseif ($isAmassingBastion || $isAmassingTroops) {
+                if ($enableCavalry && $stLevel >= 1) {
+                    $trainCandidates[54] = 45; // Steppe Rider
+                    if ($stLevel >= 3) {
+                        $trainCandidates[56] = 55; // Elite Rider
+                    }
+                }
+                if ($wsLevel >= 1) {
+                    if (!empty($tribeUnits['ram'])) $trainCandidates[$tribeUnits['ram']] = 15;
+                    if (!empty($tribeUnits['catapult'])) $trainCandidates[$tribeUnits['catapult']] = 15;
+                }
+            } elseif (!empty($activeConquest)) {
+                $catUnit = $tribeUnits['catapult'] ?? 0;
+                $curCat = $catUnit > 0 ? (int)($res[0]['u' . $catUnit] ?? 0) : 0;
+                $targetCat = (int)($activeConquest['catapult_count'] ?? 25);
+
+                if ($targetCat > 0 && $curCat < $targetCat && $wsLevel >= 1) {
+                    $trainCandidates[$catUnit] = 85;
+                }
+                if ($enableCavalry && $stLevel >= 1) {
+                    $trainCandidates[54] = 40; // Steppe Rider
+                    if ($stLevel >= 3) {
+                        $trainCandidates[56] = 60; // Elite Rider
+                    }
+                }
+            } else {
+                // Mode Normal: Fokus Steppe Rider (54) & Elite Rider (56) sebagai pasukan final
+                if ($enableCavalry && $stLevel >= 1 && ($pop >= 50 || $effectiveAgeDays >= 0.8)) {
+                    $hasElite = ($stLevel >= 3 && ($pop >= 100 || $effectiveAgeDays >= 1.5));
+                    $trainCandidates[54] = $hasElite ? 45 : 100; // Steppe Rider
+                    if ($hasElite) {
+                        $trainCandidates[56] = 55; // Elite Rider
+                    }
+                }
+                if ($wsLevel >= 1 && ($pop >= 100 || $effectiveAgeDays >= 2.0)) {
+                    if (!empty($tribeUnits['ram'])) $trainCandidates[$tribeUnits['ram']] = 10;
+                    if (!empty($tribeUnits['catapult']) && $wsLevel >= 2) $trainCandidates[$tribeUnits['catapult']] = 8;
+                }
+            }
         } elseif ($isEmergencyRecovery) {
             // Mode Darurat: Fokus prioritaskan pemulihan pertahanan desa
             if ($isBasicOffensive) {
@@ -1989,6 +2038,10 @@ class BotAI {
                     $trainCandidates[$scoutUnit] = ($totalCurrentScouts < 3) ? 35 : 15;
                 }
             }
+        }
+
+        if (empty($trainCandidates)) {
+            return;
         }
 
         // Weighted random selection of unit to train
