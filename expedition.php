@@ -162,7 +162,30 @@ $expeditionId = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 $campId = isset($_GET['camp']) ? (int)$_GET['camp'] : 0;
 
 $campData = null;
-if ($campId > 0) {
+if (isset($_GET['bastion']) && (int)$_GET['bastion'] === 1) {
+    if (!class_exists('Bastion') && file_exists(__DIR__ . '/GameEngine/Bastion.php')) {
+        require_once __DIR__ . '/GameEngine/Bastion.php';
+    }
+    if (class_exists('Bastion') && Bastion::isEventActive()) {
+        $bWref = Bastion::BASTION_WREF;
+        $coor = $database->getCoor($bWref);
+        $campData = [
+            'id' => 0,
+            'wref' => $bWref,
+            'name' => '🏰 Benteng Kuno (0|0)',
+            'x' => $coor['x'] ?? 0,
+            'y' => $coor['y'] ?? 0,
+            'cur_hp' => 100,
+            'max_hp' => 100,
+        ];
+        if (!empty($session->alliance)) {
+            $activeB = $database->query_return("SELECT id FROM `" . TB_PREFIX . "expeditions` WHERE camp_id = 0 AND alliance_id = " . (int)$session->alliance . " AND status IN (0, 1) LIMIT 1");
+            if (!empty($activeB[0]['id'])) {
+                $expeditionId = (int)$activeB[0]['id'];
+            }
+        }
+    }
+} elseif ($campId > 0) {
     $camps = $database->query_return("SELECT * FROM `" . TB_PREFIX . "bandit_camps` WHERE id = $campId AND status = 1 LIMIT 1");
     if (!empty($camps[0])) {
         $campData = $camps[0];

@@ -780,15 +780,34 @@ class ExpeditionEngine {
             return ['status' => 'error', 'message' => "Anda harus bergabung dalam aliansi untuk membuka Ekspedisi Forward Camp!"];
         }
 
-        // 3. Validasi Target Bandit Camp (Hanya Tier 3 Benteng & Tier 4 World Boss)
-        $camps = $database->query_return("SELECT * FROM `" . TB_PREFIX . "bandit_camps` WHERE id = $campId AND status = 1 LIMIT 1");
-        if (empty($camps[0])) {
-            return ['status' => 'error', 'message' => "Target Sarang Bandit tidak ditemukan atau sudah ditaklukkan!"];
-        }
-        $camp = $camps[0];
-        $tier = (int)$camp['tier'];
-        if ($tier < 3) {
-            return ['status' => 'error', 'message' => "Ekspedisi Aliansi hanya diperuntukkan untuk Benteng Bandit (Tier 3) dan World Boss (Tier 4)!"];
+        // 3. Validasi Target: Benteng Kuno (campId = 0) atau Bandit Camp (Tier 3/4)
+        $isBastionTarget = ($campId === 0);
+        if ($isBastionTarget) {
+            if (!class_exists('Bastion') && file_exists(__DIR__ . '/../Bastion.php')) {
+                require_once __DIR__ . '/../Bastion.php';
+            }
+            if (!class_exists('Bastion') || !Bastion::isEventActive()) {
+                return ['status' => 'error', 'message' => "Event Benteng Kuno sedang tidak aktif!"];
+            }
+            if (Bastion::isFriendlyWithHolder($leaderUid, $allianceId)) {
+                return ['status' => 'error', 'message' => "Aliansi Anda saat ini sedang menguasai Benteng Kuno!"];
+            }
+            $camp = [
+                'id' => 0,
+                'wref' => Bastion::BASTION_WREF,
+                'name' => '🏰 Benteng Kuno (0|0)',
+                'tier' => 4,
+            ];
+        } else {
+            $camps = $database->query_return("SELECT * FROM `" . TB_PREFIX . "bandit_camps` WHERE id = $campId AND status = 1 LIMIT 1");
+            if (empty($camps[0])) {
+                return ['status' => 'error', 'message' => "Target Sarang Bandit tidak ditemukan atau sudah ditaklukkan!"];
+            }
+            $camp = $camps[0];
+            $tier = (int)$camp['tier'];
+            if ($tier < 3) {
+                return ['status' => 'error', 'message' => "Ekspedisi Aliansi hanya diperuntukkan untuk Benteng Bandit (Tier 3) dan World Boss (Tier 4)!"];
+            }
         }
 
         // 4. Periksa apakah sudah ada ekspedisi aktif untuk camp ini oleh aliansi yang sama
@@ -1014,11 +1033,31 @@ class ExpeditionEngine {
         }
 
         $arriveTime = $now + $travelTime;
-        $mStatus = 0; // 0 = Sedang berbaris menuju camp
+        $mStatus = ($travelTime <= 0) ? 1 : 0; // 1 = Sudah tiba, 0 = Sedang berbaris menuju camp
 
         // Deduct & register member
         self::deductAndRegisterMember($expeditionId, $uid, $fromWref, $userTribe, $troops, $hasHero, $atkPower, $travelTime, $arriveTime, $mStatus);
         self::recordDailyUsage($uid);
+
+        // Jika pasukan langsung tiba (travelTime <= 0), cek apakah lobby sudah penuh & semua anggota sudah tiba -> langsung berangkat!
+        $autoLaunched = false;
+        if ($mStatus === 1) {
+            $maxP = max(1, (int)($exp['max_participants'] ?? self::MAX_MEMBERS));
+            $cntRows = $database->query_return("
+                SELECT COUNT(*) as total,
+                       SUM(CASE WHEN status = 0 AND arrive_time > $now THEN 1 ELSE 0 END) as pending
+                FROM `" . TB_PREFIX . "expedition_members`
+                WHERE expedition_id = $expeditionId
+            ");
+            $totalJoined = (int)($cntRows[0]['total'] ?? 0);
+            $pendingCount = (int)($cntRows[0]['pending'] ?? 0);
+            if ($totalJoined >= $maxP && $pendingCount === 0) {
+                $launchRes = self::launchAssaultMarch($expeditionId);
+                if (($launchRes['status'] ?? '') === 'success') {
+                    $autoLaunched = true;
+                }
+            }
+        }
 
         $travelMin = ceil($travelTime / 60);
 
@@ -1027,7 +1066,10 @@ class ExpeditionEngine {
             'expedition_id' => $expeditionId,
             'travel_time' => $travelTime,
             'arrive_time' => $arriveTime,
-            'message' => "Berhasil bergabung ke Forward Camp! Pasukan Anda sedang berbaris menuju Virtual Camp (Estimasi tiba: {$travelMin} menit)."
+            'auto_launched' => $autoLaunched,
+            'message' => $autoLaunched
+                ? "Berhasil bergabung ke Forward Camp! Lobby sudah penuh & seluruh pasukan siap, ekspedisi langsung diberangkatkan!"
+                : "Berhasil bergabung ke Forward Camp! Pasukan Anda sedang berbaris menuju Virtual Camp (Estimasi tiba: {$travelMin} menit)."
         ];
     }
 
@@ -1243,6 +1285,153 @@ class ExpeditionEngine {
     }
 
     /**
+     * Eksekusi benturan pertempuran gabungan khusus target Benteng Kuno (camp_id = 0).
+     */
+    private static function resolveBastionAssault(array $exp, array $members, int $now): array {
+        global $database;
+        $expeditionId = (int)$exp['id'];
+        $leaderUid = (int)$exp['leader_uid'];
+        $allianceId = (int)$exp['alliance_id'];
+
+        if (!class_exists('Bastion') && file_exists(__DIR__ . '/../Bastion.php')) {
+            require_once __DIR__ . '/../Bastion.php';
+        }
+        if (!class_exists('Bastion') || !Bastion::isEventActive()) {
+            self::refundMembers($expeditionId, "Event Benteng Kuno telah berakhir sebelum pasukan tiba.");
+            $database->query("UPDATE `" . TB_PREFIX . "expeditions` SET `status` = " . self::STATUS_CANCELLED . " WHERE id = $expeditionId");
+            return ['status' => 'cancelled', 'message' => "Event Benteng Kuno sudah berakhir. Pasukan dipulangkan."];
+        }
+        if (Bastion::isFriendlyWithHolder($leaderUid, $allianceId)) {
+            self::refundMembers($expeditionId, "Benteng Kuno sudah dikuasai oleh aliansi Anda.");
+            $database->query("UPDATE `" . TB_PREFIX . "expeditions` SET `status` = " . self::STATUS_CANCELLED . " WHERE id = $expeditionId");
+            return ['status' => 'cancelled', 'message' => "Benteng Kuno sudah dikuasai aliansi Anda. Pasukan dipulangkan."];
+        }
+
+        $totalAtk = 0.0;
+        $totalSendAtt = 0;
+        $tribesPresent = [];
+        foreach ($members as $m) {
+            $totalAtk += (float)$m['attack_power'];
+            $tribesPresent[(int)$m['tribe']] = true;
+            for ($i = 1; $i <= 10; $i++) {
+                $totalSendAtt += (int)$m['u' . $i];
+            }
+            if ((int)$m['has_hero'] > 0) {
+                $totalSendAtt += 1;
+            }
+        }
+        $synergyMult = count($tribesPresent) >= 3 ? 1.15 : (count($tribesPresent) === 2 ? 1.07 : 1.0);
+        $effectiveAtk = $totalAtk * $synergyMult;
+
+        $garrison = Bastion::getAllStationedTroops();
+        $totalSendDef = (int)($garrison['total'] ?? 0) + (int)($garrison['hero'] ?? 0);
+        // Estimasi kekuatan bertahan rata-rata per unit penjaga Benteng Kuno (~65 def)
+        $defPower = max(100, $totalSendDef * 65);
+
+        $isVictory = ($effectiveAtk > $defPower);
+        $campName = "🏰 Benteng Kuno (0|0)";
+
+        if ($isVictory) {
+            $lossRatio = min(0.75, ($defPower / max(1.0, $effectiveAtk)) * 0.65);
+            $totalDeadAtt = (int)round($totalSendAtt * $lossRatio);
+
+            $leaderVil = $database->getVillage($database->getVillageID($leaderUid));
+            $fromArr = [
+                'wref' => (int)($leaderVil['wref'] ?? $exp['camp_wref']),
+                'owner' => $leaderUid,
+                'name' => $leaderVil['name'] ?? 'Koalisi Aliansi',
+            ];
+            $toArr = [
+                'wref' => Bastion::BASTION_WREF,
+                'owner' => 0,
+                'name' => $campName,
+            ];
+            $event = Bastion::getEvent();
+            Bastion::handleBattleResult([], $fromArr, $toArr, $allianceId, (int)($event['holder_alliance'] ?? 0), $totalDeadAtt, max(1, $totalSendAtt), max(1, $totalSendDef), max(1, $totalSendDef));
+
+            foreach ($members as $m) {
+                $mUid = (int)$m['uid'];
+                $mWref = (int)$m['from_wref'];
+                $mTribe = (int)$m['tribe'];
+                $offset = self::getTribeUnitOffset($mTribe);
+                $retUnits = [];
+                for ($i = 1; $i <= 10; $i++) {
+                    $cnt = (int)$m['u' . $i];
+                    if ($cnt > 0) {
+                        $surv = max(0, (int)floor($cnt * (1.0 - $lossRatio)));
+                        if ($surv > 0) {
+                            $retUnits[$offset + $i] = $surv;
+                        }
+                    }
+                }
+                if (!empty($retUnits)) {
+                    $setParts = [];
+                    foreach ($retUnits as $uCol => $uVal) {
+                        $setParts[] = "`u{$uCol}` = `u{$uCol}` + {$uVal}";
+                    }
+                    $database->query("UPDATE `" . TB_PREFIX . "units` SET " . implode(', ', $setParts) . " WHERE vref = $mWref");
+                }
+                if ((int)$m['has_hero'] > 0) {
+                    $database->query("UPDATE `" . TB_PREFIX . "units` SET `hero` = `hero` + 1 WHERE vref = $mWref");
+                }
+                $noticeTopic = "🏆 [CO-OP BENTENG KUNO] Kemenangan! Benteng Kuno Berhasil Direbut!";
+                $noticeText = "type=expedition_report&action=victory&camp_name=" . urlencode($campName) .
+                              "&expedition_id={$expeditionId}&message=" . urlencode("Pasukan koalisi aliansi berhasil menembus pertahanan {$campName} dan merebut kendali Benteng Kuno!");
+                $database->addNotice($mUid, $mWref, 0, 28, $noticeTopic, $noticeText, $now);
+            }
+
+            $database->query("UPDATE `" . TB_PREFIX . "expeditions` SET `status` = " . self::STATUS_RESOLVED . " WHERE id = $expeditionId");
+            return ['status' => 'victory', 'message' => "Benteng Kuno berhasil direbut oleh koalisi aliansi!"];
+        } else {
+            // Penyerang kalah: kurangi penjaga Benteng Kuno secara proporsional
+            $defLossRatio = min(0.85, ($effectiveAtk / max(1.0, $defPower)) * 0.70);
+            $keepRatio = 1.0 - $defLossRatio;
+            $wrefB = Bastion::BASTION_WREF;
+            $setU = [];
+            for ($i = 1; $i <= 100; $i++) {
+                $setU[] = "`u{$i}` = FLOOR(`u{$i}` * {$keepRatio})";
+            }
+            $database->query("UPDATE `" . TB_PREFIX . "units` SET " . implode(', ', $setU) . " WHERE vref = $wrefB");
+            $database->query("UPDATE `" . TB_PREFIX . "enforcement` SET " . implode(', ', $setU) . " WHERE vref = $wrefB");
+
+            // 15% pasukan penyerang selamat & pulang
+            foreach ($members as $m) {
+                $mUid = (int)$m['uid'];
+                $mWref = (int)$m['from_wref'];
+                $mTribe = (int)$m['tribe'];
+                $offset = self::getTribeUnitOffset($mTribe);
+                $retUnits = [];
+                for ($i = 1; $i <= 10; $i++) {
+                    $cnt = (int)$m['u' . $i];
+                    if ($cnt > 0) {
+                        $surv = (int)floor($cnt * 0.15);
+                        if ($surv > 0) {
+                            $retUnits[$offset + $i] = $surv;
+                        }
+                    }
+                }
+                if (!empty($retUnits)) {
+                    $setParts = [];
+                    foreach ($retUnits as $uCol => $uVal) {
+                        $setParts[] = "`u{$uCol}` = `u{$uCol}` + {$uVal}";
+                    }
+                    $database->query("UPDATE `" . TB_PREFIX . "units` SET " . implode(', ', $setParts) . " WHERE vref = $mWref");
+                }
+                if ((int)$m['has_hero'] > 0) {
+                    $database->query("UPDATE `" . TB_PREFIX . "units` SET `hero` = `hero` + 1 WHERE vref = $mWref");
+                }
+                $noticeTopic = "💀 [CO-OP BENTENG KUNO] Serangan Gagal Menembus Pertahanan";
+                $noticeText = "type=expedition_report&action=failed&camp_name=" . urlencode($campName) .
+                              "&expedition_id={$expeditionId}&message=" . urlencode("Pertahanan {$campName} terlalu kuat, namun serangan koalisi berhasil mengurangi pasukan penjaga.");
+                $database->addNotice($mUid, $mWref, 0, 28, $noticeTopic, $noticeText, $now);
+            }
+
+            $database->query("UPDATE `" . TB_PREFIX . "expeditions` SET `status` = " . self::STATUS_FAILED . " WHERE id = $expeditionId");
+            return ['status' => 'failed', 'message' => "Serangan koalisi ke Benteng Kuno gagal, namun pertahanan musuh telah melemah."];
+        }
+    }
+
+    /**
      * Eksekusi benturan pertempuran gabungan (Unified Battlegroup Assault).
      */
     public static function resolveAssault(int $expeditionId): array {
@@ -1265,6 +1454,10 @@ class ExpeditionEngine {
             self::refundMembers($expeditionId, "Kuota minimum " . self::MIN_MEMBERS . " anggota tidak terpenuhi.");
             $database->query("UPDATE `" . TB_PREFIX . "expeditions` SET `status` = " . self::STATUS_CANCELLED . " WHERE id = $expeditionId");
             return ['status' => 'cancelled', 'message' => "Kuota minimum tidak terpenuhi. Ekspedisi dibatalkan dan pasukan dipulangkan."];
+        }
+
+        if ($campId === 0) {
+            return self::resolveBastionAssault($exp, $members, $now);
         }
 
         // Cek apakah camp masih ada di peta
@@ -1680,8 +1873,12 @@ class ExpeditionEngine {
         $database->query("UPDATE `" . TB_PREFIX . "expedition_members` SET `status` = 1 WHERE `expedition_id` = $expeditionId");
 
         // Kirim notifikasi Notice 28 ke seluruh anggota aliansi yang bergabung
-        $camp = $database->query_return("SELECT name FROM `" . TB_PREFIX . "bandit_camps` WHERE id = " . (int)$exp['camp_id'] . " LIMIT 1");
-        $campName = !empty($camp[0]['name']) ? $camp[0]['name'] : "Target Ekspedisi";
+        if ((int)$exp['camp_id'] === 0) {
+            $campName = "🏰 Benteng Kuno (0|0)";
+        } else {
+            $camp = $database->query_return("SELECT name FROM `" . TB_PREFIX . "bandit_camps` WHERE id = " . (int)$exp['camp_id'] . " LIMIT 1");
+            $campName = !empty($camp[0]['name']) ? $camp[0]['name'] : "Target Ekspedisi";
+        }
         $durMin = ceil($marchDuration / 60);
 
         foreach ($members as $m) {
@@ -1714,6 +1911,25 @@ class ExpeditionEngine {
 
         // 1. Update anggota yang sedang berbaris ke Virtual Camp jika sudah tiba
         $database->query("UPDATE `" . TB_PREFIX . "expedition_members` SET `status` = 1 WHERE `status` = 0 AND `arrive_time` <= $now");
+
+        // 1b. Cek ekspedisi dalam status lobby yang sudah PENUH dan semua anggota SUDAH TIBA
+        // Langsung diberangkatkan walaupun masih ada sisa waktu menunggu (impact_time > $now)
+        $fullReadyLobbies = $database->query_return("
+            SELECT e.id
+            FROM `" . TB_PREFIX . "expeditions` e
+            WHERE e.status = " . self::STATUS_LOBBY . "
+              AND (SELECT COUNT(*) FROM `" . TB_PREFIX . "expedition_members` m WHERE m.expedition_id = e.id) >= GREATEST(e.max_participants, 1)
+              AND (SELECT COUNT(*) FROM `" . TB_PREFIX . "expedition_members` m WHERE m.expedition_id = e.id AND m.status = 0 AND m.arrive_time > $now) = 0
+        ");
+        if (!empty($fullReadyLobbies)) {
+            foreach ($fullReadyLobbies as $exp) {
+                $eId = (int)$exp['id'];
+                $resLaunch = self::launchAssaultMarch($eId);
+                if ($resLaunch['status'] === 'success') {
+                    $processed['launched']++;
+                }
+            }
+        }
 
         // 2. Cek ekspedisi dalam status lobby yang sudah mencapai impact_time
         $dueLobbies = $database->query_return("SELECT id FROM `" . TB_PREFIX . "expeditions` WHERE `status` = " . self::STATUS_LOBBY . " AND `impact_time` <= $now");

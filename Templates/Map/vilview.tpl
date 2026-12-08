@@ -548,6 +548,9 @@ echo ' '.$coords;
     <?php if ($isBActive) { ?>
         <?php if (!empty($village->resarray['f39'])) { ?>
             <a href="a2b.php?s=2&z=<?php echo $d; ?>" style="color: #c0392b; font-weight: bold;">&raquo; ⚔️ Serang / Rebut Benteng Kuno (Attack)</a>
+            <?php if (!Bastion::isFriendlyWithHolder((int)($session->uid ?? 0), (int)($session->alliance ?? 0)) && !empty($session->alliance)) { ?>
+                <br><a href="expedition.php?bastion=1" style="color: #4f46e5; font-weight: bold;">&raquo; 🛡️⚔️ Buka / Gabung Alliance Expedition (Co-op Serang Benteng Kuno)</a>
+            <?php } ?>
         <?php } else { ?>
             &raquo; ⚔️ Serang Benteng Kuno (<?php echo BUILDRALLY; ?>)
         <?php } ?>
