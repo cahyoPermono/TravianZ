@@ -1756,11 +1756,11 @@ class BotAI {
 
         $totalArmy = $atHomeTotal + $marchingTotal + $queuedTotal;
 
-        // Auto-trimming: Jika bot memiliki pasukan berlebih tidak wajar, normalkan ke batas natural
-        if ($totalArmy > ($maxTroops * 1.5)) {
-            self::trimVillageTroops($wid, $tribe, $maxTroops);
-            return "Rebalanced troops: trimmed excess army from $totalArmy down to natural cap of $maxTroops";
-        }
+        // Auto-trimming dinonaktifkan agar pasukan bot tidak terpotong otomatis
+        // if ($totalArmy > ($maxTroops * 1.5)) {
+        //     self::trimVillageTroops($wid, $tribe, $maxTroops);
+        //     return "Rebalanced troops: trimmed excess army from $totalArmy down to natural cap of $maxTroops";
+        // }
 
         if ($totalArmy >= $maxTroops) {
             return null; // Batas pasukan wajar tercapai
