@@ -4603,48 +4603,8 @@ class BotAI {
             }
         }
 
-        // 3. Auto Adventure (throttled: only if hero is at home, healthy >= 50% HP, cooldown elapsed, and T4 adventure enabled)
-        if (defined('NEW_FUNCTIONS_HERO_T4') && NEW_FUNCTIONS_HERO_T4 && class_exists('HeroAdventure')) {
-            $unitsRow = $database->query_return("SELECT hero FROM " . TB_PREFIX . "units WHERE vref = $wid LIMIT 1");
-            $heroAtHome = !empty($unitsRow[0]) && (int)$unitsRow[0]['hero'] > 0;
-
-            if ($heroAtHome && $health >= 50) {
-                // Ensure hero is not currently marching in an outgoing attack or adventure
-                $activeMove = $database->query_return("SELECT COUNT(*) as c FROM " . TB_PREFIX . "movement WHERE `from` = $wid AND sort_type IN (3, 20) AND proc = 0");
-                if (empty($activeMove[0]) || (int)$activeMove[0]['c'] === 0) {
-                    $advCooldown = (int)self::getConfig('BOT_AI_ADVENTURE_COOLDOWN', defined('BOT_AI_ADVENTURE_COOLDOWN') ? (int)BOT_AI_ADVENTURE_COOLDOWN : 10800);
-                    $advChance = (int)self::getConfig('BOT_AI_ADVENTURE_CHANCE', defined('BOT_AI_ADVENTURE_CHANCE') ? (int)BOT_AI_ADVENTURE_CHANCE : 30);
-
-                    $lastAdvRow = $database->query_return(
-                        "SELECT MAX(COALESCE(m.endtime, a.created)) AS last_adv_time
-                         FROM " . TB_PREFIX . "hero_adventure a
-                         LEFT JOIN " . TB_PREFIX . "movement m ON m.moveid = a.moveid
-                         WHERE a.uid = $uid AND a.status IN (1, 2)"
-                    );
-                    $lastAdvTime = !empty($lastAdvRow[0]['last_adv_time']) ? (int)$lastAdvRow[0]['last_adv_time'] : 0;
-                    $cooldownElapsed = ($lastAdvTime === 0) || ((time() - $lastAdvTime) >= $advCooldown);
-
-                    if ($cooldownElapsed && mt_rand(1, 100) <= $advChance) {
-                        $advObj = new HeroAdventure();
-                        $running = $advObj->getRunning($uid);
-                        if (!$running) {
-                            $offers = $advObj->getOffers($uid);
-                            if (empty($offers)) {
-                                $advObj->generateOffers($uid);
-                                $offers = $advObj->getOffers($uid);
-                            }
-                            if (!empty($offers)) {
-                                $targetAdv = $offers[0];
-                                $resCode = $advObj->startAdventure($uid, (int)$targetAdv['id']);
-                                if ($resCode === HeroAdventure::START_OK) {
-                                    $logEvents[] = "Hero embarked on adventure #{$targetAdv['id']} (diff: {$targetAdv['difficulty']})";
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        // 3. Auto Adventure dinonaktifkan: hero bot tetap standby di desa
+        // agar bisa ikut menyerang saat menyerang player dan ikut bertahan.
 
         return !empty($logEvents) ? implode(' | ', $logEvents) : null;
     }

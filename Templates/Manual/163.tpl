@@ -12,7 +12,7 @@
 </tr></thead>
 <tbody><tr>
 	<td>25</td><td>80</td><td>40</td>
-	<td>170</td><td>180</td><td>220</td><td>80</td>
+	<td>150</td><td>160</td><td>200</td><td>80</td>
 </tr></tbody>
 </table>
 
