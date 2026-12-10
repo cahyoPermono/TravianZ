@@ -11,7 +11,7 @@
 	<th><img class="r4" src="img/x.gif" alt="<?php echo CROP; ?>" title="<?php echo CROP; ?>" /></th>
 </tr></thead>
 <tbody><tr>
-	<td>25</td><td>110</td><td>80</td>
+	<td>25</td><td>80</td><td>40</td>
 	<td>170</td><td>180</td><td>220</td><td>80</td>
 </tr></tbody>
 </table>
@@ -31,7 +31,7 @@
 </tr>
 <tr>
 	<th><?php echo MANUAL_TRAINING_DURATION; ?></th>
-	<td><img class="clock" src="img/x.gif" alt="<?php echo DURATION; ?>" title="<?php echo DURATION; ?>" /> 0:29:20</td>
+	<td><img class="clock" src="img/x.gif" alt="<?php echo DURATION; ?>" title="<?php echo DURATION; ?>" /> 0:32:00</td>
 </tr></tbody>
 </table>
 

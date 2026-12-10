@@ -86,7 +86,7 @@ $u60=array('atk'=>10,'di'=>80,'dc'=>80,'wood'=>6100,'clay'=>4600,'iron'=>4800,'c
 //EGYPTIAN UNITS (TRIBE 7)
 $u61=array('atk'=>10,'di'=>30,'dc'=>20,'wood'=>45,'clay'=>60,'iron'=>30,'crop'=>30,'pop'=>1,'speed'=>7,'time'=>640,'cap'=>20);
 $u62=array('atk'=>30,'di'=>55,'dc'=>40,'wood'=>115,'clay'=>100,'iron'=>145,'crop'=>60,'pop'=>1,'speed'=>6,'time'=>1450,'cap'=>45);
-$u63=array('atk'=>25,'di'=>110,'dc'=>80,'wood'=>170,'clay'=>180,'iron'=>220,'crop'=>80,'pop'=>1,'speed'=>6,'time'=>1760,'cap'=>35);
+$u63=array('atk'=>25,'di'=>80,'dc'=>40,'wood'=>170,'clay'=>180,'iron'=>220,'crop'=>80,'pop'=>1,'speed'=>6,'time'=>1920,'cap'=>35);
 $u64=array('atk'=>0,'di'=>20,'dc'=>10,'wood'=>170,'clay'=>150,'iron'=>20,'crop'=>40,'pop'=>2,'speed'=>16,'time'=>1360,'cap'=>0);
 $u65=array('atk'=>50,'di'=>110,'dc'=>50,'wood'=>360,'clay'=>330,'iron'=>280,'crop'=>120,'pop'=>2,'speed'=>15,'time'=>2560,'cap'=>50);
 $u66=array('atk'=>110,'di'=>120,'dc'=>150,'wood'=>450,'clay'=>560,'iron'=>610,'crop'=>180,'pop'=>3,'speed'=>10,'time'=>3120,'cap'=>70);
