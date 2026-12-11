@@ -2249,7 +2249,7 @@ $cronHttpUrl = $protocol . $host . '/cron.php?once=1&key=' . $cronKey;
                             <th>Koordinat</th>
                             <th>Populasi</th>
                             <th>Ekspansi / Status</th>
-                            <th>Pasukan</th>
+                            <th style="cursor:pointer; user-select:none; white-space:nowrap;" onclick="sortBotTableByTroops()" title="Urutkan berdasarkan jumlah pasukan">Pasukan <span id="troopsSortIcon" style="font-size:10px; color:#94a3b8; margin-left:3px;">⇅</span></th>
                             <th>Sumber Daya</th>
                             <th style="text-align:right;">Aksi</th>
                         </tr>
@@ -2263,7 +2263,7 @@ $cronHttpUrl = $protocol . $host . '/cron.php?once=1&key=' . $cronKey;
                                 $coords = !empty($b['wref']) ? "({$b['x']}|{$b['y']})" : "-";
                                 $vTroops = $unitsMap[$b['wref']] ?? 0;
                             ?>
-                            <tr>
+                            <tr data-troops="<?php echo (int)$vTroops; ?>">
                                 <td style="font-family:monospace; color:#94a3b8;">#<?php echo (int)$b['id']; ?></td>
                                 <td>
                                     <div style="font-weight:bold; color:#f8fafc;"><?php echo htmlspecialchars($b['username']); ?></div>
@@ -2497,6 +2497,33 @@ function copyCronCmd() {
         document.body.removeChild(tempInput);
         alert('Perintah Cron disalin!');
     });
+}
+
+var troopsSortOrder = 'none';
+function sortBotTableByTroops() {
+    var table = document.getElementById('activeBotsTable');
+    if (!table) return;
+    var tbody = table.querySelector('tbody');
+    if (!tbody) return;
+
+    troopsSortOrder = (troopsSortOrder === 'desc') ? 'asc' : 'desc';
+    var rows = Array.prototype.slice.call(tbody.querySelectorAll('tr'));
+
+    rows.sort(function(a, b) {
+        var valA = parseInt(a.getAttribute('data-troops') || '0', 10);
+        var valB = parseInt(b.getAttribute('data-troops') || '0', 10);
+        return troopsSortOrder === 'desc' ? (valB - valA) : (valA - valB);
+    });
+
+    for (var i = 0; i < rows.length; i++) {
+        tbody.appendChild(rows[i]);
+    }
+
+    var icon = document.getElementById('troopsSortIcon');
+    if (icon) {
+        icon.textContent = troopsSortOrder === 'desc' ? '▼' : '▲';
+        icon.style.color = '#38bdf8';
+    }
 }
 
 function filterBotTable() {
