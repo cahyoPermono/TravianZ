@@ -1989,8 +1989,8 @@ class ExpeditionEngine {
         $expRows = $database->query_return("
             SELECT e.*, b.name as camp_name, b.tier as camp_tier, b.cur_hp, b.max_hp, b.bounty_wood, b.bounty_clay, b.bounty_iron, b.bounty_crop, b.reward_silver, b.reward_cp, b.reward_exp, w.x, w.y
             FROM `" . TB_PREFIX . "expeditions` e
-            JOIN `" . TB_PREFIX . "bandit_camps` b ON e.camp_id = b.id
-            JOIN `" . TB_PREFIX . "wdata` w ON e.target_wref = w.id
+            LEFT JOIN `" . TB_PREFIX . "bandit_camps` b ON e.camp_id = b.id
+            LEFT JOIN `" . TB_PREFIX . "wdata` w ON e.target_wref = w.id
             WHERE e.id = $expeditionId
             LIMIT 1
         ");
@@ -1999,6 +1999,22 @@ class ExpeditionEngine {
         }
 
         $exp = $expRows[0];
+
+        if ((int)$exp['camp_id'] === 0) {
+            $exp['camp_name'] = '🏰 Benteng Kuno (0|0)';
+            $exp['camp_tier'] = 4;
+            $exp['cur_hp'] = $exp['cur_hp'] ?? 100;
+            $exp['max_hp'] = $exp['max_hp'] ?? 100;
+            $exp['bounty_wood'] = $exp['bounty_wood'] ?? 0;
+            $exp['bounty_clay'] = $exp['bounty_clay'] ?? 0;
+            $exp['bounty_iron'] = $exp['bounty_iron'] ?? 0;
+            $exp['bounty_crop'] = $exp['bounty_crop'] ?? 0;
+            $exp['reward_silver'] = $exp['reward_silver'] ?? 0;
+            $exp['reward_cp'] = $exp['reward_cp'] ?? 0;
+            $exp['reward_exp'] = $exp['reward_exp'] ?? 0;
+            $exp['x'] = $exp['x'] ?? 0;
+            $exp['y'] = $exp['y'] ?? 0;
+        }
 
         // Ambil info koordinat dan nama desa titik kumpul Virtual Camp
         $campWref = (int)($exp['camp_wref'] ?? 0);
