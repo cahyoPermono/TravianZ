@@ -286,12 +286,12 @@ class BlackMarket
                 return ['success' => false, 'message' => 'Gagal memproses transaksi Silver.'];
             }
 
-            Plague::cureVillage($vref);
-            self::logAction($uid, $vref, 'antidote', 'Cured plague via Smuggler Antidote', $cost);
+            Plague::cureVillage($vref, Plague::IMMUNITY_ANTIDOTE);
+            self::logAction($uid, $vref, 'antidote', 'Cured plague via Smuggler Antidote (12h immunity)', $cost);
 
             return [
                 'success' => true,
-                'message' => "🧪 Mujarab! Obat penawar selundupan berhasil menyembuhkan seluruh wabah penyakit di desa seketika. Karantina dicabut dan produksi normal kembali!"
+                'message' => "🧪 Mujarab! Obat penawar selundupan berhasil menyembuhkan seluruh wabah penyakit di desa seketika. Karantina dicabut, produksi normal kembali, dan desa kebal dari wabah selama 12 jam!"
             ];
         }
 

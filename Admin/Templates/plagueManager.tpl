@@ -101,7 +101,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             $vX    = (int)($coor['x'] ?? 0);
             $vY    = (int)($coor['y'] ?? 0);
 
-            Plague::infectVillage($wref, $plagueType, $severity, $duration);
+            Plague::infectVillage($wref, $plagueType, $severity, $duration, true);
 
             if ($quarantine) {
                 $cur = Plague::getVillagePlague($wref);
@@ -118,8 +118,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         if ($vref > 0) {
             $vData = $database->getVillage($vref);
             $vName = htmlspecialchars($vData['name'] ?? ('Village #' . $vref));
-            Plague::cureVillage($vref);
-            $flashSuccess = "Desa <b>{$vName}</b> (Wref: {$vref}) berhasil disembuhkan seketika dari wabah penyakit! Karantina telah dicabut.";
+            Plague::cureVillage($vref, Plague::IMMUNITY_HERBAL);
+            $flashSuccess = "Desa <b>{$vName}</b> (Wref: {$vref}) berhasil disembuhkan seketika dari wabah penyakit (kebal wabah 6 jam)! Karantina telah dicabut.";
         }
     } elseif ($action === 'toggle_quarantine') {
         $vref = (int)($_POST['vref'] ?? 0);
@@ -135,7 +135,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             $cntRow = $countRes ? mysqli_fetch_assoc($countRes) : null;
             $totalCured = (int)($cntRow['cnt'] ?? 0);
 
-            @mysqli_query($db, "UPDATE `" . TB_PREFIX . "village_plague` SET `plague_type` = 0, `cure_time` = 0, `quarantine` = 0, `severity` = 0 WHERE `plague_type` > 0");
+            $immuneUntil = time() + Plague::IMMUNITY_HERBAL;
+            @mysqli_query($db, "UPDATE `" . TB_PREFIX . "village_plague` SET `plague_type` = 0, `cure_time` = 0, `quarantine` = 0, `severity` = 0, `last_medicine_at` = 0, `last_escalated_at` = 0, `last_spread_at` = 0, `immune_until` = $immuneUntil WHERE `plague_type` > 0");
             $flashSuccess = "Seluruh <b>{$totalCured}</b> desa yang terinfeksi wabah di seluruh server telah berhasil disembuhkan seketika!";
         }
     }

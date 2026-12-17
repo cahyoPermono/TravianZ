@@ -20,6 +20,12 @@ class Plague {
     const PLAGUE_MALARIA    = 2; // Demam Rawa & Gigitan Nyamuk (Tropis Rawa)
     const PLAGUE_PESTILENCE = 3; // Pestilensi Medan Tempur (Sisa Perang Berdarah)
 
+    const TICK_INTERVAL                 = 1800;  // 30 menit antar evaluasi wabah/penularan
+    const SPREAD_COOLDOWN               = 7200;  // 2 jam jeda antar penularan dari desa yang sama
+    const IMMUNITY_HERBAL               = 21600; // 6 jam kebal setelah sembuh alami / jamu
+    const IMMUNITY_ANTIDOTE             = 43200; // 12 jam kebal setelah obat penawar pasar gelap
+    const MAX_ACTIVE_PLAGUES_PER_PLAYER = 2;     // Maksimal 2 desa terinfeksi bersamaan per pemain (otomatis)
+
     /**
      * Database connection resolution.
      */
@@ -64,6 +70,8 @@ class Plague {
             `quarantine` tinyint(1) NOT NULL DEFAULT 0,
             `last_medicine_at` int(11) NOT NULL DEFAULT 0,
             `last_escalated_at` int(11) NOT NULL DEFAULT 0,
+            `last_spread_at` int(11) NOT NULL DEFAULT 0,
+            `immune_until` int(11) NOT NULL DEFAULT 0,
             PRIMARY KEY (`vref`),
             KEY `cure_time` (`cure_time`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;";
@@ -77,6 +85,14 @@ class Plague {
         $chkEsc = @mysqli_query($db, "SHOW COLUMNS FROM `" . TB_PREFIX . "village_plague` LIKE 'last_escalated_at'");
         if ($chkEsc && mysqli_num_rows($chkEsc) == 0) {
             @mysqli_query($db, "ALTER TABLE `" . TB_PREFIX . "village_plague` ADD COLUMN `last_escalated_at` int(11) NOT NULL DEFAULT 0 AFTER `last_medicine_at`;");
+        }
+        $chkSpread = @mysqli_query($db, "SHOW COLUMNS FROM `" . TB_PREFIX . "village_plague` LIKE 'last_spread_at'");
+        if ($chkSpread && mysqli_num_rows($chkSpread) == 0) {
+            @mysqli_query($db, "ALTER TABLE `" . TB_PREFIX . "village_plague` ADD COLUMN `last_spread_at` int(11) NOT NULL DEFAULT 0 AFTER `last_escalated_at`;");
+        }
+        $chkImmune = @mysqli_query($db, "SHOW COLUMNS FROM `" . TB_PREFIX . "village_plague` LIKE 'immune_until'");
+        if ($chkImmune && mysqli_num_rows($chkImmune) == 0) {
+            @mysqli_query($db, "ALTER TABLE `" . TB_PREFIX . "village_plague` ADD COLUMN `immune_until` int(11) NOT NULL DEFAULT 0 AFTER `last_spread_at`;");
         }
     }
 
@@ -95,9 +111,9 @@ class Plague {
         $res = @mysqli_query($db, "SELECT * FROM `" . TB_PREFIX . "village_plague` WHERE `vref` = " . (int)$vref . " LIMIT 1");
         if ($res && ($row = mysqli_fetch_assoc($res))) {
             if ((int)$row['plague_type'] > 0) {
-                // If cure time passed, automatically heal
+                // If cure time passed, automatically heal with post-recovery immunity
                 if ((int)$row['cure_time'] > 0 && (int)$row['cure_time'] <= time()) {
-                    self::cureVillage($vref);
+                    self::cureVillage($vref, self::IMMUNITY_HERBAL);
                     return null;
                 }
                 return $row;
@@ -115,32 +131,72 @@ class Plague {
     }
 
     /**
+     * Check if a village is currently immune to new plague infections.
+     */
+    public static function isVillageImmune(int $vref): bool {
+        return self::getImmunityRemaining($vref) > 0;
+    }
+
+    /**
+     * Get remaining immunity seconds for a village.
+     */
+    public static function getImmunityRemaining(int $vref): int {
+        if (defined('PLAGUE_SYSTEM_ENABLED') && !PLAGUE_SYSTEM_ENABLED) {
+            return 0;
+        }
+
+        self::ensureTable();
+        $db = self::db();
+        if (!$db || $vref <= 0) return 0;
+
+        $res = @mysqli_query($db, "SELECT `immune_until` FROM `" . TB_PREFIX . "village_plague` WHERE `vref` = " . (int)$vref . " LIMIT 1");
+        if ($res && ($row = mysqli_fetch_assoc($res))) {
+            $remain = (int)$row['immune_until'] - time();
+            return $remain > 0 ? $remain : 0;
+        }
+        return 0;
+    }
+
+    /**
      * Infect a village with a specific plague type.
      */
-    public static function infectVillage(int $vref, int $plagueType, int $severity = 1, int $duration = 14400): bool {
+    public static function infectVillage(int $vref, int $plagueType, int $severity = 1, int $duration = 14400, bool $force = false): bool {
         self::ensureTable();
         $db = self::db();
         if (!$db || $vref <= 0) return false;
+
+        if (!$force && self::isVillageImmune($vref)) {
+            return false;
+        }
 
         $now = time();
         $severity = max(1, min(3, $severity));
         $cureTime = $now + $duration;
 
-        $q = "INSERT INTO `" . TB_PREFIX . "village_plague` (`vref`, `plague_type`, `severity`, `infected_at`, `cure_time`, `quarantine`, `last_medicine_at`, `last_escalated_at`)
-              VALUES ($vref, $plagueType, $severity, $now, $cureTime, 0, 0, $now)
-              ON DUPLICATE KEY UPDATE `plague_type` = $plagueType, `severity` = $severity, `infected_at` = $now, `cure_time` = $cureTime, `last_medicine_at` = 0, `last_escalated_at` = $now;";
+        $q = "INSERT INTO `" . TB_PREFIX . "village_plague` (`vref`, `plague_type`, `severity`, `infected_at`, `cure_time`, `quarantine`, `last_medicine_at`, `last_escalated_at`, `last_spread_at`, `immune_until`)
+              VALUES ($vref, $plagueType, $severity, $now, $cureTime, 0, 0, $now, 0, 0)
+              ON DUPLICATE KEY UPDATE `plague_type` = $plagueType, `severity` = $severity, `infected_at` = $now, `cure_time` = $cureTime, `last_medicine_at` = 0, `last_escalated_at` = $now, `last_spread_at` = 0, `immune_until` = 0;";
         return (bool)@mysqli_query($db, $q);
     }
 
     /**
-     * Cure a village immediately.
+     * Cure a village immediately, optionally granting post-cure immunity (seconds).
      */
-    public static function cureVillage(int $vref): bool {
+    public static function cureVillage(int $vref, int $immunitySeconds = 0): bool {
         self::ensureTable();
         $db = self::db();
         if (!$db || $vref <= 0) return false;
 
-        $q = "UPDATE `" . TB_PREFIX . "village_plague` SET `plague_type` = 0, `cure_time` = 0, `quarantine` = 0, `severity` = 0, `last_medicine_at` = 0, `last_escalated_at` = 0 WHERE `vref` = " . (int)$vref;
+        $vref = (int)$vref;
+        $immuneUntil = ($immunitySeconds > 0) ? (time() + $immunitySeconds) : 0;
+
+        if ($immuneUntil > 0) {
+            $q = "INSERT INTO `" . TB_PREFIX . "village_plague` (`vref`, `plague_type`, `severity`, `infected_at`, `cure_time`, `quarantine`, `last_medicine_at`, `last_escalated_at`, `last_spread_at`, `immune_until`)
+                  VALUES ($vref, 0, 0, 0, 0, 0, 0, 0, 0, $immuneUntil)
+                  ON DUPLICATE KEY UPDATE `plague_type` = 0, `cure_time` = 0, `quarantine` = 0, `severity` = 0, `last_medicine_at` = 0, `last_escalated_at` = 0, `last_spread_at` = 0, `immune_until` = $immuneUntil;";
+        } else {
+            $q = "UPDATE `" . TB_PREFIX . "village_plague` SET `plague_type` = 0, `cure_time` = 0, `quarantine` = 0, `severity` = 0, `last_medicine_at` = 0, `last_escalated_at` = 0, `last_spread_at` = 0, `immune_until` = 0 WHERE `vref` = $vref";
+        }
         return (bool)@mysqli_query($db, $q);
     }
 
@@ -249,17 +305,18 @@ class Plague {
         $pInfo = self::getPlagueInfo((int)$plague['plague_type']);
 
         if ($curSeverity === 1 && $newRemain <= 1800) {
-            self::cureVillage($vref);
+            self::cureVillage($vref, self::IMMUNITY_HERBAL);
             self::sendReport(
                 $uid,
                 $vref,
                 "🌿 Wabah Sembuh Total di {$vName}",
                 "Racikan Jamu Tradisional berhasil menyembuhkan {$pInfo['name']} di {$vName} hingga tuntas.\n"
-                . "Biaya racikan: {$costStr}."
+                . "Biaya racikan: {$costStr}.\n"
+                . "Warga desa kini memiliki kekebalan sementara selama 6 jam dari wabah baru."
             );
             return [
                 'success' => true,
-                'message' => '🌿 Jamu Tradisional berhasil memulihkan seluruh warga hingga sembuh total! (Biaya: ' . $costStr . ').'
+                'message' => '🌿 Jamu Tradisional berhasil memulihkan seluruh warga hingga sembuh total! Desa kebal wabah selama 6 jam (Biaya: ' . $costStr . ').'
             ];
         }
 
@@ -455,11 +512,31 @@ class Plague {
     }
 
     /**
+     * Count active plagues currently affecting a player's villages.
+     */
+    private static function countPlayerActivePlagues(int $uid): int {
+        $db = self::db();
+        if (!$db || $uid <= 0) return 0;
+
+        $now = time();
+        $res = @mysqli_query(
+            $db,
+            "SELECT COUNT(*) AS cnt FROM `" . TB_PREFIX . "village_plague` p
+             JOIN `" . TB_PREFIX . "vdata` v ON p.vref = v.wref
+             WHERE v.owner = " . (int)$uid . " AND p.plague_type > 0 AND (p.cure_time = 0 OR p.cure_time > $now)"
+        );
+        if ($res && ($row = mysqli_fetch_assoc($res))) {
+            return (int)$row['cnt'];
+        }
+        return 0;
+    }
+
+    /**
      * Automation tick hook.
      * Cleans up expired plagues, escalates unquarantined outbreaks, spreads severe plagues,
-     * and evaluates starvation risk.
+     * and evaluates starvation risk (rate-limited to once every TICK_INTERVAL seconds).
      */
-    public static function tick(): void {
+    public static function tick(bool $forceTick = false): void {
         if (defined('PLAGUE_SYSTEM_ENABLED') && !PLAGUE_SYSTEM_ENABLED) {
             return;
         }
@@ -470,8 +547,23 @@ class Plague {
 
         $now = time();
 
-        // 1. Clean up expired infections
-        @mysqli_query($db, "UPDATE `" . TB_PREFIX . "village_plague` SET `plague_type` = 0, `cure_time` = 0, `quarantine` = 0, `severity` = 0, `last_medicine_at` = 0, `last_escalated_at` = 0 WHERE `cure_time` > 0 AND `cure_time` <= $now");
+        // 1. Clean up expired infections (grant 6h post-recovery immunity so they don't re-infect immediately)
+        $herbalImmuneUntil = $now + self::IMMUNITY_HERBAL;
+        @mysqli_query($db, "UPDATE `" . TB_PREFIX . "village_plague` SET `plague_type` = 0, `cure_time` = 0, `quarantine` = 0, `severity` = 0, `last_medicine_at` = 0, `last_escalated_at` = 0, `last_spread_at` = 0, `immune_until` = $herbalImmuneUntil WHERE `plague_type` > 0 AND `cure_time` > 0 AND `cure_time` <= $now");
+
+        // Throttle heavy outbreak/spread evaluations so Automation running every few seconds
+        // does not repeatedly roll outbreak/spread chances on every single loop.
+        if (!$forceTick) {
+            $tickFile = __DIR__ . '/Prevention/plague_tick.txt';
+            $lastTick = @file_exists($tickFile) ? (int)@file_get_contents($tickFile) : 0;
+            if ($lastTick > 0 && ($now - $lastTick) < self::TICK_INTERVAL) {
+                return;
+            }
+            @file_put_contents($tickFile, (string)$now, LOCK_EX);
+        }
+
+        // Track active plague counts per player during this tick to enforce MAX_ACTIVE_PLAGUES_PER_PLAYER
+        $playerPlagueCounts = [];
 
         // 2. Escalate unquarantined active plagues & evaluate spread / pop loss
         $activeQ = "SELECT p.*, v.owner, v.pop, v.name AS vname FROM `" . TB_PREFIX . "village_plague` p
@@ -488,6 +580,7 @@ class Plague {
                 $pInfo = self::getPlagueInfo($pType);
                 $sev = max(1, min(3, (int)$row['severity']));
                 $lastEsc = max((int)$row['infected_at'], (int)($row['last_escalated_at'] ?? 0));
+                $lastSpread = max((int)$row['infected_at'], (int)($row['last_spread_at'] ?? 0));
 
                 // Escalate severity every >= 3 hours if unquarantined (35% chance)
                 if ($sev < 3 && ($now - $lastEsc) >= 10800) {
@@ -517,49 +610,68 @@ class Plague {
                     );
                 }
 
-                // Spread to another healthy village owned by the same player (8% chance if severity >= 2)
-                if ($sev >= 2 && mt_rand(1, 100) <= 8) {
-                    $targetQ = "SELECT v2.wref, v2.name FROM `" . TB_PREFIX . "vdata` v2
-                                LEFT JOIN `" . TB_PREFIX . "village_plague` p2 ON v2.wref = p2.vref
-                                WHERE v2.owner = $owner AND v2.wref != $vref AND v2.pop > 30
-                                  AND (p2.plague_type IS NULL OR p2.plague_type = 0)
-                                ORDER BY RAND() LIMIT 1";
-                    $tRes = @mysqli_query($db, $targetQ);
-                    if ($tRes && ($tr = mysqli_fetch_assoc($tRes))) {
-                        $targetWid = (int)$tr['wref'];
-                        $targetName = (string)($tr['name'] ?? "Desa #$targetWid");
-                        if (self::infectVillage($targetWid, $pType, 1, 14400)) {
-                            self::sendReport(
-                                $owner,
-                                $targetWid,
-                                "☣️ Wabah Menular ke {$targetName}!",
-                                "{$pInfo['name']} dari {$vName} telah menular ke {$targetName} (Level 1/3) karena {$vName} tidak dikarantina!\n"
-                                . "Segera terapkan karantina atau racik Jamu Tradisional."
-                            );
+                // Spread to another healthy, non-immune village owned by the same player
+                // Requires severity >= 2, SPREAD_COOLDOWN elapsed, player below cap, and 5% chance
+                if ($sev >= 2 && ($now - $lastSpread) >= self::SPREAD_COOLDOWN && mt_rand(1, 100) <= 5) {
+                    if (!isset($playerPlagueCounts[$owner])) {
+                        $playerPlagueCounts[$owner] = self::countPlayerActivePlagues($owner);
+                    }
+                    if ($playerPlagueCounts[$owner] < self::MAX_ACTIVE_PLAGUES_PER_PLAYER) {
+                        $targetQ = "SELECT v2.wref, v2.name FROM `" . TB_PREFIX . "vdata` v2
+                                    LEFT JOIN `" . TB_PREFIX . "village_plague` p2 ON v2.wref = p2.vref
+                                    WHERE v2.owner = $owner AND v2.wref != $vref AND v2.pop > 30
+                                      AND (p2.plague_type IS NULL OR p2.plague_type = 0)
+                                      AND (p2.immune_until IS NULL OR p2.immune_until <= $now)
+                                    ORDER BY RAND() LIMIT 1";
+                        $tRes = @mysqli_query($db, $targetQ);
+                        if ($tRes && ($tr = mysqli_fetch_assoc($tRes))) {
+                            $targetWid = (int)$tr['wref'];
+                            $targetName = (string)($tr['name'] ?? "Desa #$targetWid");
+                            if (self::infectVillage($targetWid, $pType, 1, 14400)) {
+                                $playerPlagueCounts[$owner]++;
+                                @mysqli_query($db, "UPDATE `" . TB_PREFIX . "village_plague` SET `last_spread_at` = $now WHERE `vref` = $vref");
+                                self::sendReport(
+                                    $owner,
+                                    $targetWid,
+                                    "☣️ Wabah Menular ke {$targetName}!",
+                                    "{$pInfo['name']} dari {$vName} telah menular ke {$targetName} (Level 1/3) karena {$vName} tidak dikarantina!\n"
+                                    . "Segera terapkan karantina atau racik Jamu Tradisional."
+                                );
+                            }
                         }
                     }
                 }
             }
         }
 
-        // 3. Chance (5%) for critically starving villages (crop < 5) to develop cholera
+        // 3. Chance (3% per 30-min tick) for critically starving villages (crop <= 0) to develop cholera
         $starvingQ = "SELECT v.wref, v.owner, v.name, v.crop, v.pop FROM `" . TB_PREFIX . "vdata` v 
                       LEFT JOIN `" . TB_PREFIX . "village_plague` p ON v.wref = p.vref
-                      WHERE v.crop < 5 AND v.pop > 30 AND (p.plague_type IS NULL OR p.plague_type = 0)
-                      LIMIT 20";
+                      WHERE v.crop <= 0 AND v.pop > 30
+                        AND (p.plague_type IS NULL OR p.plague_type = 0)
+                        AND (p.immune_until IS NULL OR p.immune_until <= $now)
+                      ORDER BY RAND() LIMIT 20";
         $starvingRes = @mysqli_query($db, $starvingQ);
         if ($starvingRes) {
             while ($v = mysqli_fetch_assoc($starvingRes)) {
-                if (mt_rand(1, 100) <= 5) {
+                $owner = (int)$v['owner'];
+                if (!isset($playerPlagueCounts[$owner])) {
+                    $playerPlagueCounts[$owner] = self::countPlayerActivePlagues($owner);
+                }
+                if ($playerPlagueCounts[$owner] >= self::MAX_ACTIVE_PLAGUES_PER_PLAYER) {
+                    continue;
+                }
+                if (mt_rand(1, 100) <= 3) {
                     $wref = (int)$v['wref'];
                     $sev = ((int)$v['pop'] >= 500) ? 2 : 1;
                     if (self::infectVillage($wref, self::PLAGUE_CHOLERA, $sev, 14400)) { // 4 hours
+                        $playerPlagueCounts[$owner]++;
                         $vName = (string)($v['name'] ?? "Desa #$wref");
                         self::sendReport(
-                            (int)$v['owner'],
+                            $owner,
                             $wref,
                             "☠️ Wabah Kolera Muncul di {$vName} (Level {$sev}/3)",
-                            "Krisis pangan (gandum menipis) di {$vName} memicu Wabah Kolera Level {$sev}/3 selama 4 jam.\n"
+                            "Krisis pangan (gandum habis) di {$vName} memicu Wabah Kolera Level {$sev}/3 selama 4 jam.\n"
                             . "Produksi sumber daya dan daya tempur pasukan melemah. Segera suplai gandum dan obati warga!"
                         );
                     }

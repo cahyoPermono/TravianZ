@@ -232,7 +232,7 @@ if (!empty($_SESSION['bm_flash'])) {
             <tr>
                 <td>
                     <b>🧪 Obat Penawar Wabah Selundupan</b><br />
-                    <span style="font-size: 10px; color: #666;">Menyembuhkan wabah penyakit di desa seketika tanpa menunggu karantina 24 jam.</span>
+                    <span style="font-size: 10px; color: #666;">Menyembuhkan wabah penyakit di desa seketika tanpa menunggu karantina 24 jam (+ kebal wabah 12 jam).</span>
                 </td>
                 <td style="text-align: center;">
                     <?php if ($isPlagued): ?>

@@ -145,6 +145,42 @@ assertEqual(1.25, Plague::getTrainingTimeMultiplier($testVid), "Pestilence appli
 Plague::cureVillage($testVid);
 assertEqual(1.0, Plague::getTrainingTimeMultiplier($testVid), "Cured village returns to 1.0x training time");
 
+// 3b. Test Post-Cure Immunity & Tick Throttling
+echo "3b. Testing Post-Cure Immunity & Tick Throttling...\n";
+Plague::infectVillage($testVid, Plague::PLAGUE_CHOLERA, 2, 7200);
+Plague::cureVillage($testVid, Plague::IMMUNITY_ANTIDOTE);
+assertTrue(!Plague::isVillageInfected($testVid), "Village cured with Black Market antidote");
+assertTrue(Plague::isVillageImmune($testVid), "Village has active immunity after Black Market antidote");
+assertTrue(Plague::getImmunityRemaining($testVid) > 40000, "Antidote immunity is ~12 hours");
+
+// Non-forced re-infection must be blocked during immunity
+$reinfected = Plague::infectVillage($testVid, Plague::PLAGUE_CHOLERA, 1, 7200, false);
+assertTrue(!$reinfected, "Non-forced infection is blocked while village is immune");
+assertTrue(!Plague::isVillageInfected($testVid), "Village remains healthy after blocked infection");
+
+// Forced infection (e.g. Admin) can override immunity
+$forced = Plague::infectVillage($testVid, Plague::PLAGUE_MALARIA, 1, 7200, true);
+assertTrue($forced, "Forced infection overrides immunity");
+assertTrue(Plague::isVillageInfected($testVid), "Village is infected after forced infection");
+assertTrue(!Plague::isVillageImmune($testVid), "Immunity is cleared upon forced infection");
+
+// Herbal cure grants 6-hour immunity
+Plague::cureVillage($testVid, Plague::IMMUNITY_HERBAL);
+assertTrue(Plague::isVillageImmune($testVid), "Village has active immunity after herbal cure");
+assertTrue(Plague::getImmunityRemaining($testVid) > 18000 && Plague::getImmunityRemaining($testVid) <= Plague::IMMUNITY_HERBAL, "Herbal immunity is ~6 hours");
+
+// Clean up test village state
+Plague::cureVillage($testVid, 0);
+assertTrue(!Plague::isVillageImmune($testVid), "Test village immunity cleaned up");
+
+// Test tick throttling file creation
+$tickFile = dirname(__DIR__) . '/GameEngine/Prevention/plague_tick.txt';
+@unlink($tickFile);
+Plague::tick(false);
+assertTrue(file_exists($tickFile), "Plague::tick() creates plague_tick.txt throttle marker");
+$firstTickTs = (int)file_get_contents($tickFile);
+assertTrue($firstTickTs > 0, "Throttle marker records valid timestamp");
+
 // 4. Test Push Protection setting
 echo "4. Testing Push Protection configuration...\n";
 if (defined('PUSH_PROTECTION_ENFORCE')) {
