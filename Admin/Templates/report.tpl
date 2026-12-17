@@ -36,9 +36,10 @@ if($bid > 0){
     $isAdmin = true;
 
     // UNMASK FOR ADMIN: If this report has masked '?' defender troops (e.g. wiped attacker report),
-    // find the counterpart unmasked report from the same battle in ndata.
+    // find the counterpart unmasked battle/scout report from the same battle in ndata.
     $wasUnmaskedForAdmin = false;
-    if (strpos($rep['data'], '?,?') !== false) {
+    $battleNtypes = [1, 2, 3, 18, 19, 20, 21, 22, 23];
+    if (strpos($rep['data'], '?,?') !== false && (int)$rep['toWref'] > 0 && in_array((int)$rep['ntype'], $battleNtypes, true)) {
         $toWref = (int)$rep['toWref'];
         $tMin = (int)$rep['time'] - 10;
         $tMax = (int)$rep['time'] + 10;
@@ -47,6 +48,7 @@ if($bid > 0){
             WHERE toWref = $toWref 
               AND `time` BETWEEN $tMin AND $tMax 
               AND id != " . (int)$rep['id'] . " 
+              AND ntype IN (1, 2, 18, 20, 21, 22, 23)
               AND `data` NOT LIKE '%?,?%' 
             ORDER BY id ASC LIMIT 1
         ");
@@ -86,7 +88,14 @@ if($bid > 0){
       </div>
       <div id="content" class="reports" style="margin-top:10px">
         <h1><?php echo ADM_REPORT; ?></h1>
-        <?php include("../Templates/Notice/".$message->getReportType($rep['ntype']).".tpl");?>
+        <?php
+        $tplFile = "../Templates/Notice/" . $message->getReportType($rep['ntype']) . ".tpl";
+        if (file_exists($tplFile)) {
+            include($tplFile);
+        } else {
+            echo '<p style="color:#666;padding:10px 0;">Template laporan tidak ditemukan (ntype: ' . (int)$rep['ntype'] . '): ' . htmlspecialchars($rep['topic'] ?? '') . '</p>';
+        }
+        ?>
       </div>
     </div>
     <?php

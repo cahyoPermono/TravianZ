@@ -19,7 +19,7 @@
 #################################################################################
 
 // ======================== SAFE INPUT ========================
-$id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
+$id = isset($_GET['id']) ? (int)$_GET['id'] : (int)($message->readingNotice['id'] ?? 0);
 
 // If no valid ID, stop safely (prevents warnings / injection edge cases)
 if ($id <= 0) {
@@ -30,7 +30,7 @@ if ($id <= 0) {
 // NOTE: archive field defines which tpl file is loaded
 $template = $database->getNotice2($id, 'archive');
 
-// Safety: ensure valid string before include
-if (!empty($template)) {
-    include($template . ".tpl");
+// Safety: ensure valid template file before include
+if (!empty($template) && file_exists(__DIR__ . "/" . $template . ".tpl")) {
+    include(__DIR__ . "/" . $template . ".tpl");
 }
