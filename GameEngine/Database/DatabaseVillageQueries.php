@@ -2511,6 +2511,18 @@ trait DatabaseVillageQueries {
 		}
 		if($bonus > time()) $crop *= 1.25;
 
+		foreach (['Weather', 'Plague', 'Ormas', 'Bastion'] as $modClass) {
+			if (!class_exists($modClass)) {
+				$modFile = dirname(__DIR__) . '/' . $modClass . '.php';
+				if (file_exists($modFile)) {
+					include_once $modFile;
+				}
+			}
+			if (class_exists($modClass) && method_exists($modClass, 'getProductionMultiplier')) {
+				$crop *= $modClass::getProductionMultiplier((int)$wref, 'crop');
+			}
+		}
+
 		$crop *= SPEED;
 
         self::$cropProductionStarvationValueCache[$wref] = $crop;
