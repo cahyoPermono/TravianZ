@@ -140,12 +140,15 @@ trait AutomationStarvation {
             $oldcrop = $database->getVillageField($starv['wref'], 'crop');
 
             // Use granary crop first for consumption.
-            if ($oldcrop > 100) {
-                $difcrop = $difcrop - $oldcrop;
-                if($difcrop < 0){
-                    $difcrop = 0;
+            if ($oldcrop > 0) {
+                if ($difcrop < $oldcrop) {
                     $newcrop = $oldcrop - $difcrop;
-                    $database->setVillageField($starv['wref'], 'crop', $newcrop);
+                    $database->setVillageFields($starv['wref'], ['crop', 'starvupdate'], [$newcrop, $time]);
+                    $difcrop = 0;
+                } else {
+                    $difcrop = $difcrop - $oldcrop;
+                    $oldcrop = 0;
+                    $database->setVillageField($starv['wref'], 'crop', 0);
                 }
             }
 
