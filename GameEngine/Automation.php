@@ -70,6 +70,9 @@ if (!defined('SQL_SERVER')) {
         include_once(__DIR__ . '/../config.php');
     }
 }
+if (!defined('AUTOMATION_MANUAL_RUN') && session_status() === PHP_SESSION_ACTIVE) {
+    session_write_close();
+}
 
 include_once("Database.php");
 include_once("Data/buidata.php");
