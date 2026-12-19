@@ -39,6 +39,9 @@ if (!$autoloader_found) {
 
 // we need config to determine whether to log access or not
 include_once($autoprefix.'GameEngine/config.php');
+if (session_status() === PHP_SESSION_ACTIVE) {
+    session_write_close();
+}
 
 use App\Utils\AccessLogger;
 AccessLogger::logRequest();
