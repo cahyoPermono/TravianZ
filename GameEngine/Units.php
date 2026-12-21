@@ -1436,6 +1436,17 @@ class Units {
         $h_ob = 1 + 0.002 * (int)($hero['attackbonus'] ?? 0);
         $h_db = 1 + 0.002 * (int)($hero['defencebonus'] ?? 0);
 
+        // Paragon stat scaling for heroes above level 100 (capped at level 150):
+        // +0.5% Fighting Strength (atk, di, dc) per paragon level (max +25%)
+        $heroLevel = (int)($hero['level'] ?? 0);
+        $paragonLevel = $heroLevel > 100 ? min($heroLevel - 100, 50) : 0;
+        if ($paragonLevel > 0) {
+            $paragonStrMult = 1 + 0.005 * $paragonLevel;
+            $h_atk = (int)round($h_atk * $paragonStrMult);
+            $h_di = (int)round($h_di * $paragonStrMult);
+            $h_dc = (int)round($h_dc * $paragonStrMult);
+        }
+
         return [
             'heroid' => $hero['heroid'],
             'unit' => $hero['unit'],
@@ -1444,6 +1455,7 @@ class Units {
             'intraining' => $hero['intraining'],
             'trainingtime' => $hero['trainingtime'],
             'level' => $hero['level'],
+            'paragon_level' => $paragonLevel,
             'attack' => $attackPoints,
             'atk' => $h_atk,
             'defence' => $isT4 ? $defencePoints : (int)($hero['defence'] ?? 0),
