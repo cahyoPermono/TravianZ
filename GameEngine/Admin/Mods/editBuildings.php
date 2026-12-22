@@ -39,7 +39,7 @@ for ($i = 0; $i < 5; $i++) {
 }
 
 include_once($autoprefix . "GameEngine/Database.php");
-include_once($autoprefix . "GameEngine/Automation.php");
+include_once($autoprefix . "GameEngine/Data/buidata.php");
 
 // ---------------------------------------------------------------------------
 // Input
@@ -87,22 +87,40 @@ $setSql = implode(', ', $sets);
 $database->query("UPDATE " . TB_PREFIX . "fdata SET $setSql WHERE vref = $id");
 
 // ---------------------------------------------------------------------------
-// recalculăm populația după editare
+// recalculăm populația după editare (fără a porni new Automation() care rulează
+// întregul loop de server și poate da timeout / fatal error / pagină albă)
 // ---------------------------------------------------------------------------
-$automation = new Automation();
-$pop = $automation->recountPop($id);
-
-// --- FIX: recountPop original nu include f99 (WW), îl adăugăm ---
 $fdata = $database->getResourceLevel($id);
-if ((int)$fdata['f99t'] === 40) {
-    $wwLevel = (int)$fdata['f99'];
+$pop = 0;
+$calcBuildingPop = static function (int $gid, int $lvl): int {
+    if ($gid <= 0 || $lvl <= 0) {
+        return 0;
+    }
+    $name = 'bid' . $gid;
+    $data = $GLOBALS[$name] ?? null;
+    if (!is_array($data)) {
+        return 0;
+    }
+    $total = 0;
+    for ($l = 1; $l <= $lvl; $l++) {
+        $total += (int)($data[$l]['pop'] ?? 0);
+    }
+    return $total;
+};
+
+for ($i = 1; $i <= 40; $i++) {
+    $pop += $calcBuildingPop((int)($fdata["f{$i}t"] ?? 0), (int)($fdata["f{$i}"] ?? 0));
+}
+
+// --- FIX: include f99 (World Wonder) ---
+if ((int)($fdata['f99t'] ?? 0) === 40) {
+    $wwLevel = (int)($fdata['f99'] ?? 0);
     if ($wwLevel > 0) {
-        // buildingPOP există în Automation
-        $wwPop = $automation->buildingPOP(40, $wwLevel);
-        $pop += $wwPop;
-        $database->query("UPDATE " . TB_PREFIX . "vdata SET pop = $pop WHERE wref = $id");
+        $pop += $calcBuildingPop(40, $wwLevel);
     }
 }
+
+$database->query("UPDATE " . TB_PREFIX . "vdata SET pop = $pop WHERE wref = $id");
 
 // ---------------------------------------------------------------------------
 // Log admin

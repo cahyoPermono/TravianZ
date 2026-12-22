@@ -1565,11 +1565,11 @@ class Battle {
     // passes AttackerID = 0, so it keeps a 0 bonus exactly as before.
     if ($AttackerID != 0 && $att_tribe == 2) {
 
-        $attackerCapital = $database->getVillage($AttackerID, 3);
+        $attackerBreweryVillage = $database->getActiveFestivalVillage($AttackerID);
 
-        if ($attackerCapital && (int)$attackerCapital['festival'] > time()) {
+        if ($attackerBreweryVillage && (int)$attackerBreweryVillage['festival'] > time()) {
 
-            $typeLevel = $this->getTypeLevel(35, $attackerCapital['wref']);
+            $typeLevel = $this->getTypeLevel(35, $attackerBreweryVillage['wref']);
 
             $bonus = isset($bid35[$typeLevel])
                 ? $bid35[$typeLevel]['attri']

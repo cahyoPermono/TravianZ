@@ -1954,6 +1954,23 @@ trait DatabaseVillageQueries {
     }
 
     /**
+     * Find any village owned by $owner that currently has an active
+     * Mead-Festival (Brewery, building 35), even if the capital has moved
+     * to another village after the Brewery was built.
+     */
+    function getActiveFestivalVillage($owner, $now = null) {
+        $owner = (int) $owner;
+        $now = $now === null ? time() : (int) $now;
+        $q = "SELECT * FROM " . TB_PREFIX . "vdata WHERE owner = $owner AND festival > $now ORDER BY capital DESC, festival DESC LIMIT 1";
+        $result = mysqli_query($this->dblink, $q);
+        if (!$result) {
+            return false;
+        }
+        $row = mysqli_fetch_assoc($result);
+        return $row ? $row : false;
+    }
+
+    /**
      * Delete a single village or multiple ones
      *
      * @param mixed $wref The Village ID(s)

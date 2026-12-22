@@ -751,8 +751,8 @@ trait AutomationBattleResolution {
             // while a Mead-Festival is actually active there, not just because
             // the Brewery has been built (it has no permanent effect).
             if ($owntribe == 2) {
-                $attackerCapital = $database->getVillage($from['owner'], 3);
-                if ($attackerCapital && (int)$attackerCapital['festival'] > $time && $this->getTypeLevel(35, $attackerCapital['wref']) > 0) {
+                $attackerBreweryVillage = $database->getActiveFestivalVillage($from['owner'], $time);
+                if ($attackerBreweryVillage && (int)$attackerBreweryVillage['festival'] > $time && $this->getTypeLevel(35, $attackerBreweryVillage['wref']) > 0) {
                     $reducedLoyalty /= 2;
                 }
             }

@@ -1063,10 +1063,10 @@ class Units {
         // actually active there — not simply because the Brewery is built.
         $hasActiveBrewery = false;
         if ($session->tribe == 2) {
-            $senderCapital = $database->getVillage($session->uid, 3);
-            $hasActiveBrewery = $senderCapital
-                && (int)$senderCapital['festival'] > time()
-                && $database->getFieldLevelInVillage($senderCapital['wref'], 35) > 0;
+            $senderBreweryVillage = $database->getActiveFestivalVillage($session->uid);
+            $hasActiveBrewery = $senderBreweryVillage
+                && (int)$senderBreweryVillage['festival'] > time()
+                && $database->getFieldLevelInVillage($senderBreweryVillage['wref'], 35) > 0;
         }
 
         $post['ctar1'] = $this->applyConfusion(
