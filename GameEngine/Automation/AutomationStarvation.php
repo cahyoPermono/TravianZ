@@ -130,7 +130,12 @@ trait AutomationStarvation {
         $type = $troopData['type'];
         $subtype = $troopData['subtype'];
 
-        $timedif = $time - $starv['starvupdate'];
+        if ($starv['starvupdate'] <= 0) {
+            $database->setVillageField($starv['wref'], 'starvupdate', $time);
+            $timedif = 0;
+        } else {
+            $timedif = max(0, $time - $starv['starvupdate']);
+        }
         $cropProd = $database->getCropProdstarv($starv['wref']) - $starv['starv'];
         
         if($cropProd < 0){
@@ -354,7 +359,7 @@ trait AutomationStarvation {
     private function starvationCheckReset($starv, $upkeep) {
         global $database;
         $crop = $database->getCropProdstarv($starv['wref'], false);
-        if ($crop > $upkeep) {
+        if ($crop >= $upkeep) {
             $database->setVillageFields($starv['wref'], ['starv', 'starvupdate'], [0, 0]);
         }
     }

@@ -2580,13 +2580,16 @@ trait DatabaseVillageQueries {
 	            $values = [$villageUpkeep];
 	            
 	            //Update the starvupdate if it's set to 0
-	            if($getVillage['starvupdate'] == 0) {
+	            if($getVillage['starvupdate'] == 0 || $getVillage['starv'] == 0) {
 	                $fields[] = 'starvupdate';
 	                $values[] = time();
 	            }
 
 	            //Update the starvation datas
 	            $this->setVillageFields($wref, $fields, $values);
+	        } elseif ($getVillage['starv'] != 0 || $getVillage['starvupdate'] != 0) {
+	            // Reset stale starvation tracking when crop production covers upkeep
+	            $this->setVillageFields($wref, ['starv', 'starvupdate'], [0, 0]);
 	        }
 	    }
 	}
