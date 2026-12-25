@@ -1106,7 +1106,15 @@ class Battle {
 
         foreach ($DefendersAll as $defenders) {
 
-            $fromvillage = (int)$defenders['from'];
+            // Veteran Ranks: attach reinforcement veteran maps for Tier 2/3 stat bonuses
+        if (!empty($defenders['id'])) {
+            require_once __DIR__ . '/VeteranRank.php';
+            $enfVet = VeteranRank::getOwnerVeterans('enforcement', (int)$defenders['id']);
+            if (!empty($enfVet)) {
+                $defenders['_vet_map'] = $enfVet;
+            }
+        }
+        $fromvillage = (int)$defenders['from'];
             $owner = 0;
             $rowDefAb = $def_ab;
 
@@ -1309,6 +1317,10 @@ class Battle {
             }
 
             $totalAttack = $unitAttack * $unitAmount;
+            if (!empty($Attacker['_vet_map'][$i])) {
+                require_once __DIR__ . '/VeteranRank.php';
+                $totalAttack *= VeteranRank::getEffectiveStatMultiplier($unitAmount, $Attacker['_vet_map'][$i]);
+            }
 
             if (isset($calvaryLookup[$i])) {
                 $cap += $totalAttack;
@@ -2173,6 +2185,19 @@ class Battle {
         } else {
             $dp += $unitAmount * $unitData['di'];
             $cdp += $unitAmount * $unitData['dc'];
+        }
+        if (!empty($defenders['_vet_map'][$y])) {
+            require_once __DIR__ . '/VeteranRank.php';
+            $vMult = VeteranRank::getEffectiveStatMultiplier($unitAmount, $defenders['_vet_map'][$y]);
+            if ($vMult > 1.0) {
+                if ($abLevel > 0) {
+                    $dp  += ($unitDI * $unitAmount) * ($vMult - 1.0);
+                    $cdp += ($unitDC * $unitAmount) * ($vMult - 1.0);
+                } else {
+                    $dp  += ($unitAmount * $unitData['di']) * ($vMult - 1.0);
+                    $cdp += ($unitAmount * $unitData['dc']) * ($vMult - 1.0);
+                }
+            }
         }
         $invol += $unitAmount;
     }

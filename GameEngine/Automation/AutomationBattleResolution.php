@@ -1546,6 +1546,20 @@ trait AutomationBattleResolution {
         require_once __DIR__ . '/../Paranormal.php';
         $owndead['paranormal'] = Paranormal::applyCasualties($data['to'], $mercCasualtyRatio);
 
+        // Veteran Ranks (Full Mode): Normal dies first, then T1, T2, T3
+        require_once dirname(__DIR__) . '/VeteranRank.php';
+        $defTotalsMap = [];
+        $defDeadMap = [];
+        for ($vi = $start; $vi <= $end; $vi++) {
+            $defTotalsMap[$vi] = (int)($unitlist['u' . $vi] ?? 0);
+            $defDeadMap[$vi]   = (int)($owndead[$vi] ?? 0);
+        }
+        $defVetBreakdown = VeteranRank::applyNormalFirstLosses('village', (int)$data['to'], $defTotalsMap, $defDeadMap);
+        if (!empty($defVetBreakdown)) {
+            $defOwnerUid = (int)$database->getVillageField($data['to'], 'owner');
+            VeteranRank::saveReportLog((int)$data['to'], (int)($data['from'] ?? 0), (int)($data['endtime'] ?? time()), 'defender_own', $defOwnerUid, $defVetBreakdown);
+        }
+
         return $owndead;
     }
 
@@ -1685,9 +1699,34 @@ trait AutomationBattleResolution {
                 $database->modifyEnforce($enforceId, $enforceArray['units'], $enforceArray['amounts'], $enforceArray['modes']);
             }
 
-            // delete reinf entry ONLY when completely killed (no troops or hero survived)
+            // Veteran Ranks (Full Mode): apply normal-dies-first losses to reinforcement
+            require_once dirname(__DIR__) . '/VeteranRank.php';
             if (!$hasSurvivors) {
+                $rTotals = [];
+                $rDead   = [];
+                for ($vi = $start; $vi <= $end; $vi++) {
+                    $rTotals[$vi] = (int)($enforce['u' . $vi] ?? 0);
+                    $rDead[$vi]   = (int)($dead[$vi] ?? $rTotals[$vi]);
+                }
+                $rVetBd = VeteranRank::applyNormalFirstLosses('enforcement', (int)$enforce['id'], $rTotals, $rDead);
+                if (!empty($rVetBd)) {
+                    $rOwnerUid = (int)$database->getVillageField($enforce['from'], 'owner');
+                    VeteranRank::saveReportLog((int)$data['to'], (int)($data['from'] ?? 0), (int)$AttackArrivalTime, 'reinforcement', $rOwnerUid, $rVetBd);
+                }
+                VeteranRank::clearOwner('enforcement', (int)$enforce['id']);
                 $database->deleteReinf($enforce['id']);
+            } else {
+                $rTotals = [];
+                $rDead   = [];
+                for ($vi = $start; $vi <= $end; $vi++) {
+                    $rTotals[$vi] = (int)($enforce['u' . $vi] ?? 0);
+                    $rDead[$vi]   = (int)($dead[$vi] ?? 0);
+                }
+                $rVetBd = VeteranRank::applyNormalFirstLosses('enforcement', (int)$enforce['id'], $rTotals, $rDead);
+                if (!empty($rVetBd)) {
+                    $rOwnerUid = (int)$database->getVillageField($enforce['from'], 'owner');
+                    VeteranRank::saveReportLog((int)$data['to'], (int)($data['from'] ?? 0), (int)$AttackArrivalTime, 'reinforcement', $rOwnerUid, $rVetBd);
+                }
             }
 
             // Consolidate reinforcement notice by defender owner UID & tribe to prevent duplicate report flooding
@@ -2823,6 +2862,23 @@ trait AutomationBattleResolution {
     private function finalizeReturnOrDeath($data, $from, $to, $owntribe, $type, $isoasis, $conqureby, $AttackArrivalTime, $targetally, $ownally, $data2, $data_fail, $chiefing_village, $DefenderWref, $AttackerWref, $steal, $dead, $traped, $troopsdead, $totalsend_att, $totaldead_att, $totaltraped_att, &$totalstolentaken) {
         global $database, $units;
 
+        // Veteran Ranks (Full Mode): Normal dies first for attacking troops
+        if (!empty($data['ref'])) {
+            require_once dirname(__DIR__) . '/VeteranRank.php';
+            $attStart = ($owntribe - 1) * 10 + 1;
+            $attTotalsMap = [];
+            $attDeadMap   = [];
+            for ($vi = 1; $vi <= 10; $vi++) {
+                $uidKey = $attStart + $vi - 1;
+                $attTotalsMap[$uidKey] = (int)($data['t' . $vi] ?? 0);
+                $attDeadMap[$uidKey]   = (int)($dead[$vi] ?? 0) + (int)($traped[$vi] ?? 0);
+            }
+            $attVetBd = VeteranRank::applyNormalFirstLosses('movement', (int)$data['ref'], $attTotalsMap, $attDeadMap);
+            if (!empty($attVetBd)) {
+                VeteranRank::saveReportLog((int)$to['wref'], (int)$from['wref'], (int)$AttackArrivalTime, 'attacker', (int)$from['owner'], $attVetBd);
+            }
+        }
+
         // Spital: o parte din trupele proprii moarte IN ATAC devin ranite acasa.
         // $dead e indexat 1..11 pe sloturile tribului; doar unitatile de lupta (1-8).
         if($owntribe >= 1 && $owntribe <= 10) {
@@ -2902,8 +2958,16 @@ trait AutomationBattleResolution {
 								$database->modifyPointsAlly($ownally, 'RR', $totalstolengain);
                             }
                         }else{ //fix by ronix if only 1 chief left to conqured - don't add with zero enforces
+                            require_once dirname(__DIR__) . '/VeteranRank.php';
+                            VeteranRank::clearOwner('village', (int)$DefenderWref);
                             if($totalsend_att - ($totaldead_att + (isset($totaltraped_att) ? $totaltraped_att : 0)) > 1){
 								$database->addEnforce2($data, $owntribe, $troopsdead[1], $troopsdead[2], $troopsdead[3], $troopsdead[4], $troopsdead[5], $troopsdead[6], $troopsdead[7], $troopsdead[8], $troopsdead[9], $troopsdead[10], $troopsdead[11]);
+								$newEnf = $database->getEnforce((int)$DefenderWref, (int)$AttackerWref);
+								if (!empty($newEnf['id']) && !empty($data['ref'])) {
+								    VeteranRank::transferAll('movement', (int)$data['ref'], 'enforcement', (int)$newEnf['id']);
+								}
+							} else if (!empty($data['ref'])) {
+								VeteranRank::clearOwner('movement', (int)$data['ref']);
 							}
                         }
                     }
@@ -3540,6 +3604,19 @@ trait AutomationBattleResolution {
 
                     //fix by ronix
                     if (!isset($walllevel)) $walllevel = 0;
+
+                    // Veteran Ranks (Full Mode): attach veteran maps for attacker & own defender stat bonuses
+                    require_once dirname(__DIR__) . '/VeteranRank.php';
+                    if (!empty($data['ref'])) {
+                        $attVetMap = VeteranRank::getOwnerVeterans('movement', (int)$data['ref']);
+                        if (!empty($attVetMap)) {
+                            $Attacker['_vet_map'] = $attVetMap;
+                        }
+                    }
+                    $defVetMap = VeteranRank::getOwnerVeterans('village', (int)$DefenderWref);
+                    if (!empty($defVetMap)) {
+                        $Defender['_vet_map'] = $defVetMap;
+                    }
 
                     $battlepart = $battle->calculateBattle($Attacker, $Defender, $def_wall, $att_tribe, $def_tribe, $residence, $attpop, $defpop, $type, $def_ab, $att_ab1, $att_ab2, $att_ab3, $att_ab4, $att_ab5, $att_ab6, $att_ab7, $att_ab8, $tblevel, $stonemason, $walllevel, 0, 0, 0, $AttackerID, $DefenderID, $AttackerWref, $DefenderWref, $conqureby, $enforcementarray);
 

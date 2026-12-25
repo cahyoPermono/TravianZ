@@ -35,6 +35,12 @@ $hasBlacksmith = $building->getTypeLevel(12) > 0;
 
     <p class="build_desc"><?= BLACKSMITH_DESC ?></p>
 
+    <link rel="stylesheet" href="css/veteran_ranks.css?v=20261225b" type="text/css" />
+    <a href="veteran.php" class="vet-banner-link">
+        <span><b>🎖️ Pelatihan Pasukan Veteran (Tier 1–3)</b><br /><small>Hemat gandum 10%–20%, bonus stat Tier 2–3, &amp; status bintang ikut berpindah.</small></span>
+        <span style="font-weight:bold; color:#b45309;">Buka &raquo;</span>
+    </a>
+
     <?php if ($hasBlacksmith): ?>
         <?php include '12_upgrades.tpl'; ?>
     <?php else: ?>

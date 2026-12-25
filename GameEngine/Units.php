@@ -729,6 +729,12 @@ class Units {
             0
         );
 
+        // Veteran Ranks (Full Mode): transfer all veterans from enforcement to return movement
+        if ($reference > 0) {
+            require_once __DIR__ . '/VeteranRank.php';
+            VeteranRank::transferAll('enforcement', (int)$enforce['id'], 'movement', (int)$reference);
+        }
+
         /*
          * Creeaza EXACT UN singur movement de retur.
          */
@@ -933,6 +939,18 @@ class Units {
             
             $abdata      = $database->getABTech($village->wid);
             $reference   = $database->addAttack(($village->wid), $data['u1'], $data['u2'], $data['u3'], $data['u4'], $data['u5'], $data['u6'], $data['u7'], $data['u8'], $data['u9'], $data['u10'], $data['u11'], $data['type'], $post['ctar1'], $post['ctar2'], $post['spy'], $abdata['b1'], $abdata['b2'], $abdata['b3'], $abdata['b4'], $abdata['b5'], $abdata['b6'], $abdata['b7'], $abdata['b8']);
+            if ($reference > 0) {
+                require_once __DIR__ . '/VeteranRank.php';
+                $sentVetMap = [];
+                $vetStart = ($tribe - 1) * 10 + 1;
+                for ($vi = 1; $vi <= 10; $vi++) {
+                    $vCnt = (int)($data['u' . $vi] ?? 0);
+                    if ($vCnt > 0) {
+                        $sentVetMap[$vetStart + $vi - 1] = $vCnt;
+                    }
+                }
+                VeteranRank::transferForSend('village', (int)$village->wid, 'movement', (int)$reference, $sentVetMap);
+            }
             $checkexist  = $database->checkVilExist($data['to_vid']);
             $checkoexist = $database->checkOasisExist($data['to_vid']);
             if($checkexist || $checkoexist) {
@@ -1283,6 +1301,17 @@ class Units {
                     $time = $database->getArtifactsValueInfluence($session->uid, $village->wid, 2, $troopsTime);
 
                     $reference = $database->addAttack($enforce['from'], $post['t1'], $post['t2'], $post['t3'], $post['t4'], $post['t5'], $post['t6'], $post['t7'], $post['t8'], $post['t9'], $post['t10'], $post['t11'], 2, 0, 0, 0, 0);
+                    if ($reference > 0) {
+                        require_once __DIR__ . '/VeteranRank.php';
+                        $sentVetMap = [];
+                        for ($vi = 1; $vi <= 10; $vi++) {
+                            $vCnt = (int)($post['t' . $vi] ?? 0);
+                            if ($vCnt > 0) {
+                                $sentVetMap[$start + $vi - 1] = $vCnt;
+                            }
+                        }
+                        VeteranRank::transferForSend('enforcement', (int)$post['ckey'], 'movement', (int)$reference, $sentVetMap);
+                    }
                     $database->addMovement(4, $village->wid, $enforce['from'], $reference, time(), ($time + time()));
                     $technology->checkReinf($post['ckey'], false);
 

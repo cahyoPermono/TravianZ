@@ -212,9 +212,11 @@ trait AutomationTroopMovements {
         if ($HeroTransfer) $data['t11'] = 0;
         //check if there is defence from town in to town
         $check = $database->getEnforce($data['to'], $data['from']);
-        if (!isset($check['id'])) $database->addEnforce($data);
-        else
-        {
+        if (!isset($check['id'])) {
+            $database->addEnforce($data);
+            $newEnf = $database->getEnforce($data['to'], $data['from']);
+            $targetEnfId = isset($newEnf['id']) ? (int)$newEnf['id'] : 0;
+        } else {
             //yes
             $start = ($owntribe - 1) * 10 + 1;
             $end = ($owntribe * 10);
@@ -229,6 +231,12 @@ trait AutomationTroopMovements {
             $q = "UPDATE ".TB_PREFIX."enforcement set $t_units where id =".(int) $check['id'];
             $database->query($q);
             $database->modifyEnforce($check['id'], 'hero', $data['t11'], 1);
+            $targetEnfId = (int)$check['id'];
+        }
+        // Veteran Ranks (Full Mode): transfer veterans from movement into enforcement
+        if ($targetEnfId > 0 && !empty($data['ref'])) {
+            require_once dirname(__DIR__) . '/VeteranRank.php';
+            VeteranRank::transferAll('movement', (int)$data['ref'], 'enforcement', $targetEnfId);
         }
         $data['t11'] = $temphero;
     }
@@ -282,6 +290,12 @@ trait AutomationTroopMovements {
             			[$data['t1'], $data['t2'], $data['t3'], $data['t4'], $data['t5'], $data['t6'], $data['t7'], $data['t8'], $data['t9'], $data['t10'], $data['t11']],
             			[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
             			);
+
+            	// Veteran Ranks (Full Mode): returning troops bring their veteran ranks back home
+            	if (!empty($data['ref'])) {
+            	    require_once dirname(__DIR__) . '/VeteranRank.php';
+            	    VeteranRank::transferAll('movement', (int)$data['ref'], 'village', (int)$data['to']);
+            	}
 
             	// Jika ada hero yang kembali ke desa, pastikan hero.wref tidak tersangkut di Benteng Kuno (20201)
             	if (!empty($data['t11']) && (int)$data['t11'] > 0) {

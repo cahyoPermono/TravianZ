@@ -793,6 +793,15 @@ class Technology {
             $upkeep += Mercenary::getVillageUpkeep($vid);
         }
 
+        // Veteran Ranks Upkeep Discount (Full Mode: own village + stationed reinforcements)
+        if ($includeMercenary && $prisoners == 0 && $vid > 0 && $upkeep > 0) {
+            require_once __DIR__ . '/VeteranRank.php';
+            $vetDiscount = VeteranRank::getVillageUpkeepDiscount((int)$vid, is_array($array) ? $array : []);
+            if ($vetDiscount > 0) {
+                $upkeep = max(0, $upkeep - $vetDiscount);
+            }
+        }
+
         // Hero's Mansion Passive Bonus: Crop Upkeep Discount (-0.5% per level, up to -10% at level 20)
         if ($prisoners == 0 && $vid > 0 && $upkeep > 0) {
             $mansionLevel = (int) $database->getFieldLevelInVillage($vid, 37);

@@ -1,0 +1,509 @@
+/* Veteran Ranks (Tier 1-3) glowing borders & polished TravianZ UI */
+
+.vet-icon {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 5px;
+    vertical-align: middle;
+    background: rgba(15, 23, 42, 0.06);
+    margin: 0 2px 2px 0;
+    flex-shrink: 0;
+}
+
+.vet-icon img.unit {
+    display: block;
+    margin: 0 !important;
+}
+
+.vet-icon .vet-stars {
+    position: absolute;
+    bottom: -5px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 8px;
+    line-height: 1;
+    letter-spacing: -1px;
+    font-weight: bold;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95);
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+/* Tier 1: Veteran (Silver Glow) */
+.vet-t1 {
+    border: 1.5px solid #94a3b8;
+    box-shadow: 0 0 6px rgba(148, 163, 184, 0.85), inset 0 0 4px rgba(241, 245, 249, 0.7);
+    background: linear-gradient(135deg, rgba(241, 245, 249, 0.6), rgba(148, 163, 184, 0.28));
+}
+.vet-t1 .vet-stars {
+    color: #f8fafc;
+}
+
+/* Tier 2: Elite (Gold Glow) */
+.vet-t2 {
+    border: 1.5px solid #f59e0b;
+    box-shadow: 0 0 8px rgba(245, 158, 11, 0.85), inset 0 0 5px rgba(254, 240, 138, 0.6);
+    background: linear-gradient(135deg, rgba(254, 243, 199, 0.55), rgba(217, 119, 6, 0.28));
+}
+.vet-t2 .vet-stars {
+    color: #fde047;
+}
+
+/* Tier 3: Champion (Mythic Cyan/Violet Pulse) */
+.vet-t3 {
+    border: 1.5px solid #38bdf8;
+    box-shadow: 0 0 9px rgba(56, 189, 248, 0.95), 0 0 14px rgba(168, 85, 247, 0.65), inset 0 0 5px rgba(192, 132, 252, 0.5);
+    background: linear-gradient(135deg, rgba(56, 189, 248, 0.28), rgba(168, 85, 247, 0.32));
+    animation: vetMythicPulse 2.4s ease-in-out infinite;
+}
+.vet-t3 .vet-stars {
+    color: #7dd3fc;
+}
+
+@keyframes vetMythicPulse {
+    0%, 100% {
+        box-shadow: 0 0 7px rgba(56, 189, 248, 0.85), 0 0 12px rgba(168, 85, 247, 0.55), inset 0 0 4px rgba(192, 132, 252, 0.45);
+    }
+    50% {
+        box-shadow: 0 0 11px rgba(56, 189, 248, 1), 0 0 18px rgba(168, 85, 247, 0.9), inset 0 0 6px rgba(125, 211, 252, 0.65);
+    }
+}
+
+/* Building Banner Link (Barracks / Stable / Blacksmith) */
+.vet-banner-link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 10px 0 14px;
+    padding: 9px 12px;
+    background: linear-gradient(90deg, #fffbeb 0%, #fef9ee 60%, #f8fafc 100%);
+    border: 1px solid #d4a34f;
+    border-radius: 6px;
+    text-decoration: none !important;
+    color: #3e2723 !important;
+    font-size: 12px;
+    line-height: 1.35;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.07);
+}
+.vet-banner-link:hover {
+    background: linear-gradient(90deg, #fef3c7 0%, #eef2ff 100%);
+    border-color: #b45309;
+}
+
+/* Veteran Hub Page Container */
+#build.vet-page {
+    padding: 46px 25px 24px;
+    width: 502px;
+    box-sizing: content-box;
+}
+
+@media screen and (max-width: 860px) {
+    #build.vet-page {
+        width: 100% !important;
+        padding: 12px 10px 24px !important;
+        box-sizing: border-box !important;
+    }
+}
+
+#build.vet-page h1 {
+    margin: 0 0 8px 0;
+    font-size: 20px;
+    line-height: 1.25;
+}
+
+.vet-hero-strip {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    background: linear-gradient(135deg, #fffdf7 0%, #f6f1e4 100%);
+    border: 1px solid #d4c3a3;
+    border-radius: 6px;
+    padding: 9px 12px;
+    margin: 10px 0 12px;
+    font-size: 12px;
+}
+
+.vet-stat-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: #ffffff;
+    border: 1px solid #ded4c1;
+    font-size: 11px;
+}
+
+/* 3-Column Tier Selector Tabs */
+.vet-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 7px;
+    margin: 12px 0;
+}
+
+.vet-tab {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 8px 6px;
+    border-radius: 6px;
+    border: 1px solid #c9bba3;
+    background: #f7f4ec;
+    color: #334155 !important;
+    text-decoration: none !important;
+    transition: all 0.15s ease;
+}
+
+.vet-tab:hover {
+    background: #efe9da;
+}
+
+.vet-tab-title {
+    font-weight: bold;
+    font-size: 12px;
+    line-height: 1.2;
+}
+
+.vet-tab-sub {
+    font-size: 10px;
+    color: #64748b;
+    margin-top: 3px;
+    line-height: 1.2;
+}
+
+.vet-tab.active-t1 {
+    border: 1.5px solid #64748b;
+    background: linear-gradient(180deg, #ffffff 0%, #e2e8f0 100%);
+    box-shadow: 0 1px 6px rgba(100, 116, 139, 0.35);
+    color: #0f172a !important;
+}
+
+.vet-tab.active-t2 {
+    border: 1.5px solid #d97706;
+    background: linear-gradient(180deg, #fffbeb 0%, #fde68a 100%);
+    box-shadow: 0 1px 7px rgba(217, 119, 6, 0.35);
+    color: #78350f !important;
+}
+
+.vet-tab.active-t3 {
+    border: 1.5px solid #0284c7;
+    background: linear-gradient(180deg, #f0f9ff 0%, #ede9fe 100%);
+    box-shadow: 0 1px 8px rgba(56, 189, 248, 0.4);
+    color: #1e3a8a !important;
+}
+
+/* Building Requirements Card */
+.vet-card {
+    background: #fbf9f4;
+    border: 1px solid #d5cab6;
+    border-radius: 6px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    font-size: 12px;
+}
+
+.vet-req-group {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.vet-req-label {
+    font-size: 11px;
+    font-weight: bold;
+    color: #475569;
+    min-width: 62px;
+}
+
+.vet-req-item {
+    display: inline-block;
+    padding: 3px 8px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: bold;
+}
+
+.vet-req-ok {
+    background: #dcfce7;
+    color: #166534;
+    border: 1px solid #86efac;
+}
+
+.vet-req-miss {
+    background: #fee2e2;
+    color: #991b1b;
+    border: 1px solid #fca5a5;
+}
+
+.vet-alert-error {
+    background: #fef2f2;
+    border: 1px solid #f87171;
+    color: #991b1b;
+    padding: 7px 10px;
+    border-radius: 5px;
+    margin: 8px 0;
+    font-size: 11px;
+    line-height: 1.35;
+}
+
+.vet-alert-success {
+    background: #dcfce7;
+    border: 1px solid #4ade80;
+    color: #14532d;
+    padding: 8px 10px;
+    border-radius: 5px;
+    margin: 8px 0;
+    font-size: 12px;
+}
+
+/* Native 2-Column Travian Unit Table */
+table.vet-unit-table {
+    width: 100%;
+    border-collapse: collapse;
+    background: #ffffff;
+    border: 1px solid #c0c0c0;
+    margin-top: 4px;
+}
+
+table.vet-unit-table thead td {
+    background: #e9e5dc;
+    font-weight: bold;
+    font-size: 11px;
+    color: #333;
+    padding: 6px 8px;
+    border-bottom: 1px solid #c0c0c0;
+    text-align: center;
+}
+
+table.vet-unit-table tbody tr {
+    border-bottom: 1px solid #e5e0d5;
+}
+
+table.vet-unit-table tbody tr:last-child {
+    border-bottom: none;
+}
+
+table.vet-unit-table td.vet-col-info {
+    text-align: left;
+    padding: 9px 10px;
+    vertical-align: middle;
+    width: 68%;
+}
+
+table.vet-unit-table td.vet-col-action {
+    text-align: center;
+    padding: 9px 8px;
+    vertical-align: middle;
+    width: 32%;
+    background: #fcfbf8;
+    border-left: 1px solid #ebe6dc;
+}
+
+.vet-unit-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-bottom: 5px;
+}
+
+.vet-unit-name {
+    font-weight: bold;
+    font-size: 13px;
+    color: #1e293b;
+}
+
+.vet-unit-type {
+    font-size: 10px;
+    color: #64748b;
+    background: #f1f5f9;
+    padding: 1px 6px;
+    border-radius: 999px;
+    border: 1px solid #cbd5e1;
+}
+
+.vet-counts-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin: 5px 0 6px;
+    font-size: 11px;
+}
+
+.vet-count-chip {
+    display: inline-block;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    color: #334155;
+}
+
+.vet-count-chip.quota-ok {
+    background: #f0fdf4;
+    border-color: #bbf7d0;
+    color: #166534;
+}
+
+.vet-count-chip.quota-full {
+    background: #fef2f2;
+    border-color: #fecaca;
+    color: #991b1b;
+}
+
+.vet-cost-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: #334155;
+}
+
+.vet-cost-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    white-space: nowrap;
+}
+
+.vet-cost-item img {
+    vertical-align: middle;
+}
+
+.vet-action-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+}
+
+.vet-input-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+}
+
+.vet-amt-input {
+    width: 52px;
+    padding: 3px 4px;
+    border: 1px solid #b6a992;
+    border-radius: 4px;
+    text-align: center;
+    font-size: 12px;
+    font-weight: bold;
+}
+
+.vet-amt-input:disabled {
+    background: #f1f5f9;
+    color: #94a3b8;
+    border-color: #cbd5e1;
+}
+
+.vet-quick-max {
+    font-size: 10px;
+    color: #15803d;
+    cursor: pointer;
+    text-decoration: underline;
+    background: none;
+    border: none;
+    padding: 0;
+}
+
+.vet-btn-promote {
+    padding: 4px 10px;
+    border-radius: 4px;
+    border: 1px solid #57880a;
+    background: linear-gradient(180deg, #8cc61e 0%, #63960d 100%);
+    color: #ffffff;
+    font-weight: bold;
+    font-size: 11px;
+    cursor: pointer;
+    text-shadow: 0 1px 1px rgba(0, 0, 0, 0.35);
+}
+
+.vet-btn-promote:hover:not(:disabled) {
+    filter: brightness(1.06);
+}
+
+.vet-btn-promote:disabled {
+    background: #e2e8f0;
+    border-color: #cbd5e1;
+    color: #64748b;
+    cursor: not-allowed;
+    text-shadow: none;
+}
+
+.vet-disable-note {
+    font-size: 10px;
+    color: #b91c1c;
+    line-height: 1.25;
+    text-align: center;
+    max-width: 155px;
+}
+
+@media (max-width: 600px) {
+    .vet-tabs {
+        grid-template-columns: 1fr;
+    }
+    table.vet-unit-table td.vet-col-info,
+    table.vet-unit-table td.vet-col-action {
+        display: block;
+        width: 100%;
+        box-sizing: border-box;
+        border-left: none;
+    }
+    table.vet-unit-table td.vet-col-action {
+        border-top: 1px dashed #e5e0d5;
+    }
+}
+
+/* Battle Report Veteran Breakdown Table */
+.vet-report-box {
+    margin: 10px 0;
+    border: 1px solid #d4a34f;
+    border-radius: 6px;
+    background: #fffdf7;
+    padding: 8px 10px;
+    font-size: 11px;
+}
+.vet-report-title {
+    font-weight: bold;
+    color: #78350f;
+    margin-bottom: 6px;
+    font-size: 12px;
+}
+.vet-report-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 6px;
+}
+.vet-report-table th,
+.vet-report-table td {
+    border: 1px solid #e5dcc8;
+    padding: 4px 6px;
+    text-align: center;
+}
+.vet-report-table th {
+    background: #f5efe2;
+    font-weight: bold;
+}
+.vet-dead-num {
+    color: #b91c1c;
+    font-weight: bold;
+}
+.vet-zero {
+    color: #94a3b8;
+}

@@ -95,6 +95,10 @@ trait AutomationTraining {
         global $database, $technology;
 
         $time = time();
+        // Veteran Ranks: process due promotion queue entries
+        require_once dirname(__DIR__) . '/VeteranRank.php';
+        VeteranRank::processQueue();
+
         $trainlist = $database->getTrainingList();
         if(count($trainlist) > 0){
             // preload village data

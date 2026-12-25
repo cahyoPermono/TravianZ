@@ -32,6 +32,12 @@ $trainlist = $technology->getTrainingList(1);
     <h1><?php echo BARRACKS;?> <span class="level"><?php echo LEVEL;?> <?php echo $level;?></span></h1>
     <p class="build_desc"><?php echo BARRACKS_DESC;?></p>
 
+    <link rel="stylesheet" href="css/veteran_ranks.css?v=20261225b" type="text/css" />
+    <a href="veteran.php" class="vet-banner-link">
+        <span><b>🎖️ Pelatihan Pasukan Veteran (Tier 1–3)</b><br /><small>Hemat gandum 10%–20%, bonus stat Tier 2–3, &amp; status bintang ikut berpindah.</small></span>
+        <span style="font-weight:bold; color:#b45309;">Buka &raquo;</span>
+    </a>
+
     <?php if ($canTrain):?>
         <form method="POST" name="snd" action="build.php">
             <input type="hidden" name="id" value="<?php echo (int)$id;?>" />

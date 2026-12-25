@@ -517,6 +517,10 @@ for ($i = 0; $i < 10; $i++) {
 </table>
 
 <?php
+// ======================== VETERAN RANKS BREAKDOWN ========================
+if (file_exists(__DIR__ . '/veteran_breakdown.tpl')) {
+    include __DIR__ . '/veteran_breakdown.tpl';
+}
 // ======================== ECONOMIC BATTLE ANALYSIS ========================
 if (file_exists(dirname(__DIR__, 2) . '/GameEngine/BattleReportEconomy.php')) {
     require_once dirname(__DIR__, 2) . '/GameEngine/BattleReportEconomy.php';

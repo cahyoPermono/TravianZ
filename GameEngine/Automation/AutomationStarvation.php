@@ -316,9 +316,20 @@ trait AutomationStarvation {
 
         switch($type){
             case 0: // enforce
+                require_once dirname(__DIR__) . '/VeteranRank.php';
                 if($totalKilledUnits < $totalUnits){
+                    $totalsMap = [];
+                    $deadMap = [];
+                    foreach ($killedUnits as $uk => $uv) {
+                        if (is_numeric($uk)) {
+                            $totalsMap[(int)$uk] = (int)($starvingTroops['u' . (int)$uk] ?? 0);
+                            $deadMap[(int)$uk] = (int)$uv;
+                        }
+                    }
+                    VeteranRank::applyNormalFirstLosses('enforcement', (int)$starvingTroops['id'], $totalsMap, $deadMap);
                     $database->modifyEnforce($starvingTroops['id'], array_keys($killedUnits), array_values($killedUnits), 0);
                 } else {
+                    VeteranRank::clearOwner('enforcement', (int)$starvingTroops['id']);
                     $database->deleteReinf($starvingTroops['id']);
                 }
                 break;
@@ -337,12 +348,44 @@ trait AutomationStarvation {
                 // many unit types starved -> "Undefined array key 1"/"2" whenever more than
                 // one troop type died of starvation in the same tick. All deaths use mode 0
                 // (subtract), so fill one 0 per unit - identical resulting SQL, no warning.
+                require_once dirname(__DIR__) . '/VeteranRank.php';
+                $totalsMap = [];
+                $deadMap = [];
+                foreach ($killedUnits as $uk => $uv) {
+                    if (is_numeric($uk)) {
+                        $totalsMap[(int)$uk] = (int)($starvingTroops['u' . (int)$uk] ?? 0);
+                        $deadMap[(int)$uk] = (int)$uv;
+                    }
+                }
+                VeteranRank::applyNormalFirstLosses('village', (int)$starv['wref'], $totalsMap, $deadMap);
                 $database->modifyUnit($starv['wref'], array_keys($killedUnits), array_values($killedUnits), array_fill(0, count($killedUnits), 0));
                 break;
             case 3: // moving attacks.
+                require_once dirname(__DIR__) . '/VeteranRank.php';
                 if($totalKilledUnits < $totalUnits){
+                    $totalsMap = [];
+                    $deadMap = [];
+                    $stTribe = (int)$database->getVillageField($starvingTroops['from'] ?? 0, 'tribe');
+                    if ($stTribe <= 0) $stTribe = 1;
+                    $stStart = ($stTribe - 1) * 10 + 1;
+                    foreach ($killedUnits as $uk => $uv) {
+                        if (is_string($uk) && strpos($uk, 't') === 0) {
+                            $idx = (int)substr($uk, 1);
+                            if ($idx >= 1 && $idx <= 10) {
+                                $uidKey = $stStart + $idx - 1;
+                                $totalsMap[$uidKey] = (int)($starvingTroops[$uk] ?? 0);
+                                $deadMap[$uidKey] = (int)$uv;
+                            }
+                        }
+                    }
+                    if (!empty($starvingTroops['ref']) && !empty($totalsMap)) {
+                        VeteranRank::applyNormalFirstLosses('movement', (int)$starvingTroops['ref'], $totalsMap, $deadMap);
+                    }
                     $database->modifyAttack2($starvingTroops['id'], array_keys($killedUnits), array_values($killedUnits), 0);
                 } else {
+                    if (!empty($starvingTroops['ref'])) {
+                        VeteranRank::clearOwner('movement', (int)$starvingTroops['ref']);
+                    }
                     $database->setMovementProc($starvingTroops['moveid']);
                 }
                 break;
