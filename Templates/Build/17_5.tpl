@@ -20,6 +20,8 @@ require_once __DIR__ . '/../../GameEngine/HeroItems.php';
 
 $level = (int)$village->resarray['f'.$id];
 $silver = BlackMarket::getSilver((int)$session->uid);
+$launderFee = BlackMarket::getLaunderFeePercent();
+$launderYieldPct = 100 - $launderFee;
 $userGold = (int)($session->gold ?? ($session->userarray['gold'] ?? 0));
 $userTribe = (int)($session->tribe ?? ($session->userarray['tribe'] ?? 1));
 $availableTribes = BlackMarket::getAvailableTribes($userTribe);
@@ -99,7 +101,7 @@ if (!empty($_SESSION['bm_flash'])) {
             ⚖️ 1. Pencucian Sumber Daya <span style="font-size: 11px; color: #8a6d3b; font-weight: normal;">(Resource Laundering — Tanpa Gold)</span>
         </h3>
         <p style="font-size: 11px; color: #555; margin: 4px 0 10px 0;">
-            Tukar kelebihan satu jenis sumber daya ke jenis lain dengan bebas tanpa batasan NPC. Penyelundup memotong komisi gelap <b>15%</b> (Anda menerima 85% hasil bersih).
+            Tukar kelebihan satu jenis sumber daya ke jenis lain dengan bebas tanpa batasan NPC. Penyelundup memotong komisi gelap <b><?php echo $launderFee; ?>%</b> (Anda menerima <?php echo $launderYieldPct; ?>% hasil bersih).
         </p>
 
         <form method="POST" action="build.php" style="margin: 0;">
@@ -134,8 +136,8 @@ if (!empty($_SESSION['bm_flash'])) {
                         <input type="number" name="amount" id="bm_amount" value="1000" min="100" step="50" style="width: 90%; padding: 4px;" oninput="updateLaunderPreview()">
                     </td>
                     <td>
-                        <span id="bm_preview" style="font-weight: bold; color: #2e6b38; font-size: 13px;">850</span>
-                        <span style="font-size: 10px; color: #888;">(-15% fee)</span>
+                        <span id="bm_preview" style="font-weight: bold; color: #2e6b38; font-size: 13px;"><?php echo number_format((int)floor(1000 * (1 - $launderFee / 100))); ?></span>
+                        <span style="font-size: 10px; color: #888;">(-<?php echo $launderFee; ?>% fee)</span>
                     </td>
                 </tr>
             </table>
@@ -672,7 +674,7 @@ function updateLaunderPreview() {
         preview.innerText = '0';
         return;
     }
-    var yieldAmt = Math.floor(amt * 0.85);
+    var yieldAmt = Math.floor(amt * <?php echo json_encode((100 - $launderFee) / 100); ?>);
     preview.innerText = yieldAmt.toLocaleString();
 }
 

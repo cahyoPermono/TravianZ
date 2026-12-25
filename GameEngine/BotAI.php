@@ -271,6 +271,10 @@ class BotAI {
             }
 
             // 6. Automated Alliance Mutual Defense (Bantuan Bertahan Aliansi)
+            $recallResult = self::processAllianceDefenseRecall($bot);
+            if ($recallResult) {
+                $botLogs[] = "DefenseRecall: " . $recallResult;
+            }
             $defenseResult = self::processAllianceDefense($bot);
             if ($defenseResult) {
                 $botLogs[] = "Defense: " . $defenseResult;
@@ -5240,6 +5244,159 @@ class BotAI {
     }
 
     /**
+     * Smart Recall for Alliance Mutual Defense:
+     * When a bot has defensive reinforcements stationed in an ally's village,
+     * check whether the ally's crop is negative (stored crop < 0 OR net crop prod < 0).
+     * If crop is negative AND there are no longer any active incoming attacks/raids
+     * on that village, recall the reinforcements back home.
+     * If crop is not negative (still positive), leave the defense stationed there.
+     *
+     * @param array $bot Bot record row
+     * @return string|null Log message if reinforcements were recalled, or null
+     */
+    public static function processAllianceDefenseRecall(array $bot): ?string {
+        global $database;
+        if (!isset($database) || $database === null) {
+            return null;
+        }
+
+        if (!self::getConfig('BOT_AI_ALLIANCE_DEFENSE_ENABLED', true)) {
+            return null;
+        }
+
+        $wid = (int)($bot['wref'] ?? 0);
+        $uid = (int)($bot['uid'] ?? 0);
+        $tribe = max(1, (int)($bot['tribe'] ?? 1));
+        if ($wid <= 0 || $uid <= 0) {
+            return null;
+        }
+
+        $enforcements = $database->query_return("
+            SELECT e.*, v.name as vname, v.owner as ally_uid, v.crop, v.pop,
+                   u.username as ally_username
+            FROM " . TB_PREFIX . "enforcement e
+            JOIN " . TB_PREFIX . "vdata v ON e.vref = v.wref
+            JOIN " . TB_PREFIX . "users u ON v.owner = u.id
+            WHERE e.`from` = $wid
+        ");
+
+        if (empty($enforcements)) {
+            return null;
+        }
+
+        $bastionWref = (class_exists('Bastion') && defined('Bastion::BASTION_WREF')) ? (int)Bastion::BASTION_WREF : 20201;
+        $botCoor = $database->getCoor($wid);
+        $recalledMsgs = [];
+
+        foreach ($enforcements as $row) {
+            $enfId = (int)($row['id'] ?? 0);
+            $targetWref = (int)($row['vref'] ?? 0);
+            $allyUid = (int)($row['ally_uid'] ?? 0);
+
+            if ($enfId <= 0 || $targetWref <= 0) {
+                continue;
+            }
+            // Jangan recall dari desa milik sendiri atau Benteng Kuno
+            if ($allyUid === $uid || $targetWref === $bastionWref) {
+                continue;
+            }
+
+            // 1. Cek apakah masih ada serangan aktif menuju desa teman tersebut
+            $incoming = $database->query_return("
+                SELECT COUNT(*) as incoming_cnt
+                FROM " . TB_PREFIX . "movement m
+                JOIN " . TB_PREFIX . "attacks a ON m.ref = a.id
+                WHERE m.`to` = $targetWref AND m.sort_type = 3 AND m.proc = 0 AND a.attack_type IN (3, 4)
+            ");
+            if ((int)($incoming[0]['incoming_cnt'] ?? 0) > 0) {
+                continue; // Serangan belum berakhir, tetap jaga desa teman
+            }
+
+            // 2. Cek apakah gandum desa teman minus (stok gandum < 0 ATAU produksi gandum bersih < 0)
+            $storedCrop = (float)($row['crop'] ?? 0);
+            $netCrop = null;
+            $isCropNegative = ($storedCrop < 0);
+
+            if (!$isCropNegative && method_exists($database, 'getCropProdstarv')) {
+                $netCrop = (float)$database->getCropProdstarv($targetWref);
+                if ($netCrop < 0) {
+                    $isCropNegative = true;
+                }
+            }
+
+            if (!$isCropNegative) {
+                continue; // Gandum masih ada dan tidak minus, biarkan pasukan bertahan di sana
+            }
+
+            // 3. Hitung pasukan yang akan ditarik pulang
+            $t = array_fill(1, 10, 0);
+            $speeds = [];
+            $totalTroops = 0;
+            $start = ($tribe - 1) * 10 + 1;
+            $end = $tribe * 10;
+            for ($i = $start, $j = 1; $i <= $end; $i++, $j++) {
+                $amt = max(0, (int)($row['u' . $i] ?? 0));
+                $t[$j] = $amt;
+                $totalTroops += $amt;
+                if ($amt > 0) {
+                    $speeds[] = self::getUnitSpeed($i);
+                }
+            }
+            $hero = max(0, (int)($row['hero'] ?? 0));
+            $totalWithHero = $totalTroops + $hero;
+
+            if ($totalWithHero <= 0) {
+                $database->query("DELETE FROM " . TB_PREFIX . "enforcement WHERE id = $enfId");
+                continue;
+            }
+
+            // 4. Hitung durasi perjalanan pulang
+            $targetCoor = $database->getCoor($targetWref);
+            $dist = 10.0;
+            if ($botCoor && $targetCoor) {
+                $dx = (float)$botCoor['x'] - (float)$targetCoor['x'];
+                $dy = (float)$botCoor['y'] - (float)$targetCoor['y'];
+                $dist = sqrt($dx * $dx + $dy * $dy);
+            }
+            $marchSpeed = !empty($speeds) ? min($speeds) : 6;
+            $weatherMult = self::getWeatherSpeedMultiplier($tribe);
+            $effectiveSpeed = max(1.0, $marchSpeed * $weatherMult);
+            $incSpeed = defined('INCREASE_SPEED') ? max(1, (int)INCREASE_SPEED) : 1;
+            $duration = max(30, (int)round(($dist / $effectiveSpeed) * 3600 / $incSpeed));
+
+            // 5. Buat record attack & movement pulang (sort_type = 4), lalu hapus dari enforcement
+            $attackId = $database->addAttack(
+                $wid,
+                $t[1], $t[2], $t[3], $t[4], $t[5], $t[6], $t[7], $t[8], $t[9], $t[10], $hero,
+                2, // Reinforcement
+                0, 0, 0
+            );
+            if (!$attackId) {
+                continue;
+            }
+
+            $database->addMovement(
+                4, // Return movement
+                $targetWref,
+                $wid,
+                $attackId,
+                time(),
+                time() + $duration
+            );
+            $database->query("DELETE FROM " . TB_PREFIX . "enforcement WHERE id = $enfId");
+
+            $cropInfo = ($netCrop !== null && $netCrop < 0)
+                ? "prod: " . round($netCrop) . "/jam"
+                : "stok: " . round($storedCrop);
+            $allyName = $row['ally_username'] ?? ('uid#' . $allyUid);
+            $vname = $row['vname'] ?? ('wref#' . $targetWref);
+            $recalledMsgs[] = "Recall {$totalWithHero} pasukan dari '{$allyName}' ({$vname}) karena gandum minus ({$cropInfo}) & serangan berakhir";
+        }
+
+        return !empty($recalledMsgs) ? implode(' | ', $recalledMsgs) : null;
+    }
+
+    /**
      * Automated King of the Hill Warfare for Benteng Kuno (0|0 / wref 20201).
      *
      * Handles:
@@ -6565,7 +6722,14 @@ class BotAI {
             $targetPlayerPercent = (int)self::getConfig('BOT_AI_TARGET_PLAYER_PERCENT', 90);
             $chosenPool = [];
 
-            if (!empty($playerCandidates) && !empty($botCandidates)) {
+            if ($targetPlayerPercent >= 100) {
+                // Mode 100% Eksklusif Pemain Manusia: Dilarang keras menyerang sesama bot
+                if (!empty($playerCandidates)) {
+                    $chosenPool = $playerCandidates;
+                } else {
+                    return null;
+                }
+            } elseif (!empty($playerCandidates) && !empty($botCandidates)) {
                 if (rand(1, 100) <= $targetPlayerPercent) {
                     $chosenPool = $playerCandidates;
                 } else {

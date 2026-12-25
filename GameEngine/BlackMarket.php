@@ -15,7 +15,7 @@
 
 class BlackMarket
 {
-    const LAUNDER_FEE_PERCENT = 15; // 15% cut fee
+    const LAUNDER_FEE_PERCENT = 10; // 10% cut fee
     const TRIBE_CHANGE_GOLD_COST = 100; // 100 Gold to change tribe via Kitab Mutasi Leluhur
 
     /**
@@ -55,6 +55,62 @@ class BlackMarket
             KEY `vref` (`vref`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8;";
         @mysqli_query($db, $q);
+
+        $qSettings = "CREATE TABLE IF NOT EXISTS `" . TB_PREFIX . "blackmarket_settings` (
+            `setting_key` varchar(64) NOT NULL,
+            `setting_value` varchar(255) NOT NULL,
+            `updated_at` int(11) NOT NULL DEFAULT 0,
+            PRIMARY KEY (`setting_key`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8;";
+        @mysqli_query($db, $qSettings);
+    }
+
+    /**
+     * Get configured launder fee percentage from DB (falls back to LAUNDER_FEE_PERCENT).
+     */
+    public static function getLaunderFeePercent(): int
+    {
+        $db = self::db();
+        if (!$db) return self::LAUNDER_FEE_PERCENT;
+
+        self::ensureTables();
+        $stmt = @mysqli_prepare($db, "SELECT setting_value FROM `" . TB_PREFIX . "blackmarket_settings` WHERE setting_key = 'launder_fee_percent' LIMIT 1");
+        if ($stmt) {
+            mysqli_stmt_execute($stmt);
+            mysqli_stmt_bind_result($stmt, $val);
+            $found = mysqli_stmt_fetch($stmt);
+            mysqli_stmt_close($stmt);
+            if ($found && $val !== null && is_numeric($val)) {
+                $fee = (int)$val;
+                return max(0, min(99, $fee));
+            }
+        }
+        return self::LAUNDER_FEE_PERCENT;
+    }
+
+    /**
+     * Save launder fee percentage (0-99) to DB.
+     */
+    public static function setLaunderFeePercent(int $fee): bool
+    {
+        $db = self::db();
+        if (!$db) return false;
+
+        self::ensureTables();
+        $fee = max(0, min(99, $fee));
+        $valStr = (string)$fee;
+        $now = time();
+        $stmt = @mysqli_prepare(
+            $db,
+            "INSERT INTO `" . TB_PREFIX . "blackmarket_settings` (`setting_key`, `setting_value`, `updated_at`)
+             VALUES ('launder_fee_percent', ?, ?)
+             ON DUPLICATE KEY UPDATE `setting_value` = VALUES(`setting_value`), `updated_at` = VALUES(`updated_at`)"
+        );
+        if (!$stmt) return false;
+        mysqli_stmt_bind_param($stmt, 'si', $valStr, $now);
+        $ok = mysqli_stmt_execute($stmt);
+        mysqli_stmt_close($stmt);
+        return (bool)$ok;
     }
 
     /**
@@ -136,7 +192,7 @@ class BlackMarket
     }
 
     /**
-     * 1. Resource Laundering: Convert resources with 15% cut fee without Gold.
+     * 1. Resource Laundering: Convert resources with 10% cut fee without Gold.
      * $fromRes and $toRes are 1: Wood, 2: Clay, 3: Iron, 4: Crop.
      */
     public static function launderResources(int $uid, int $vref, int $fromRes, int $toRes, int $amount): array
@@ -166,7 +222,8 @@ class BlackMarket
             return ['success' => false, 'message' => 'Persediaan ' . $resNames[$fromRes] . ' Anda tidak mencukupi (Tersedia: ' . number_format($avail[$fromRes]) . ').'];
         }
 
-        $yield = (int)floor($amount * (1 - (self::LAUNDER_FEE_PERCENT / 100)));
+        $feePercent = self::getLaunderFeePercent();
+        $yield = (int)floor($amount * (1 - ($feePercent / 100)));
         if ($yield <= 0) {
             return ['success' => false, 'message' => 'Jumlah hasil pencucian terlalu kecil.'];
         }
@@ -184,14 +241,14 @@ class BlackMarket
 
         $okAdd = $database->modifyResource($vref, $resAdd[1], $resAdd[2], $resAdd[3], $resAdd[4], 1, true);
 
-        $details = "Laundered $amount " . $resNames[$fromRes] . " -> $yield " . $resNames[$toRes] . " (Fee 15%)";
+        $details = "Laundered $amount " . $resNames[$fromRes] . " -> $yield " . $resNames[$toRes] . " (Fee " . $feePercent . "%)";
         self::logAction($uid, $vref, 'launder', $details, 0);
 
         return [
             'success' => true,
             'message' => "Operasi cuci berhasil! " . number_format($amount) . " " . $resNames[$fromRes] .
                          " dicuci menjadi " . number_format($yield) . " " . $resNames[$toRes] .
-                         " (Potongan komisi penyelundup 15%: " . number_format($amount - $yield) . ")."
+                         " (Potongan komisi penyelundup " . $feePercent . "%: " . number_format($amount - $yield) . ")."
         ];
     }
 

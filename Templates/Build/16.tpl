@@ -231,7 +231,7 @@ $hasRally = $village->resarray['f39'] > 0;
                 <tr><th><?= TROOPS ?></th><?php for($i=$start;$i<$start+10;$i++): ?><td class="<?= $e['u'.$i]==0?'none':'' ?>"><?= $e['u'.$i] ?></td><?php endfor; ?><?php if($e['hero']): ?><td><?= $e['hero'] ?></td><?php endif; ?></tr>
             </tbody>
             <tbody class="infos"><tr><th><?= UPKEEP ?></th><td colspan="<?= $colspan ?>">
-                <div class="sup"><?= $technology->getUpkeep($e,$tribe) ?><img class="r4" src="img/x.gif"> <?= PER_HR ?></div>
+                <div class="sup"><?= $technology->getUpkeep($e,$tribe,0,0,false) ?><img class="r4" src="img/x.gif"> <?= PER_HR ?></div>
                 <div class="sback"><a href="a2b.php?r=<?= $e['id'] ?>"><?= SEND_BACK ?></a></div>
             </td></tr></tbody>
         </table>
@@ -261,7 +261,7 @@ $hasRally = $village->resarray['f39'] > 0;
                 <tr><th><?= TROOPS ?></th><?php for($i=$start;$i<$start+10;$i++): ?><td class="<?= $e['u'.$i]==0?'none':'' ?>"><?= $e['u'.$i] ?></td><?php endfor; ?><?php if($e['hero']): ?><td><?= $e['hero'] ?></td><?php endif; ?></tr>
             </tbody>
             <tbody class="infos"><tr><th><?= UPKEEP ?></th><td colspan="<?= $colspan ?>">
-                <div class="sup"><?= $technology->getUpkeep($e,$tribe) ?><img class="r4" src="img/x.gif"> <?= PER_HR ?></div>
+                <div class="sup"><?= $technology->getUpkeep($e,$tribe,0,0,false) ?><img class="r4" src="img/x.gif"> <?= PER_HR ?></div>
                 <div class="sback"><a href="a2b.php?r=<?= $e['id'] ?>"><?= SEND_BACK ?></a></div>
             </td></tr></tbody>
         </table>

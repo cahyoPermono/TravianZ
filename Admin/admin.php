@@ -126,6 +126,7 @@ function admin_validated_page(string $raw): string
         'bastionManager',
         'oasisManager',
         'heroManager',
+        'blackMarketManager',
     ];
 
     return in_array($raw, $whitelist, true) ? $raw : '';
@@ -310,6 +311,10 @@ if ($page !== '') {
 
         case 'plagueManager':
             $subpage = 'Village Plague & Outbreak Manager';
+            break;
+
+        case 'blackMarketManager':
+            $subpage = 'Black Market Settings Manager';
             break;
 
         case 'assassinManager':
@@ -934,6 +939,7 @@ body.app #menu li.sub ul li a:hover{color:#d97706!important}
                                 <li><a href="?p=assassinManager"><font color="#9333ea"><b>🗡️ Assassin & Sanctuary Manager</b></font></a></li>
                                 <li><a href="?p=bastionManager"><font color="#b91c1c"><b>🏰 Benteng Kuno (0|0) Manager</b></font></a></li>
                                 <li><a href="?p=oasisManager"><font color="#059669"><b>🏝️ Oasis & Map Tile Manager</b></font></a></li>
+                                <li><a href="?p=blackMarketManager"><font color="#92400e"><b>🏴‍☠️ Black Market Manager</b></font></a></li>
 								<li><a href="?p=multiacc"><font color="Red"><b><?php echo ADMIN_MULTI_ACCOUNT_DETECTION; ?></b></font></a></li>
                                 <li><a href="?p=pushprot"><font color="Red"><b><?php echo ADMIN_PUSH_PROTECTION; ?></b></font></a></li>
                                 <li><a href="?p=blockReg"><font color="Red"><b><?php echo ADMIN_REGISTRATION_BLOCKLIST; ?></b></font></a></li>

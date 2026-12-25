@@ -748,7 +748,7 @@ class Technology {
 		    }
 	}
 
-	public function getUpkeep($array, $type, $vid = 0, $prisoners = 0) {
+	public function getUpkeep($array, $type, $vid = 0, $prisoners = 0, $includeMercenary = true) {
         global $database, $village;
 
         if ($vid == 0) $vid = $village->wid;
@@ -788,7 +788,7 @@ class Technology {
         $upkeep += $array[$index] * 6;
 
         // Mercenary Garrison Upkeep
-        if ($prisoners == 0 && $vid > 0) {
+        if ($includeMercenary && $prisoners == 0 && $vid > 0) {
             require_once __DIR__ . '/Mercenary.php';
             $upkeep += Mercenary::getVillageUpkeep($vid);
         }

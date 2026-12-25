@@ -48,7 +48,7 @@ assertTest(BlackMarket::getSilver($testUid) === $initialSilver, "Silver balance 
 $overspend = BlackMarket::spendSilver($testUid, 99999999, 'Overspend Test');
 assertTest(!$overspend, "Cannot spend more silver than available (overspend blocked)");
 
-// 3. Resource Laundering Tests (15% Cut)
+// 3. Resource Laundering Tests (10% Cut)
 $userVills = $database->getProfileVillages($testUid);
 $testVref  = !empty($userVills) ? (int)$userVills[0]['wref'] : 23421;
 
@@ -70,7 +70,7 @@ $wAfter = (int)$database->getWoodAvailable($testVref, false);
 $cAfter = (int)$database->getCropAvailable($testVref, false);
 
 assertTest(abs($wAfter - ($wBefore - 1000)) <= 5, "1000 Wood deducted correctly (approx within 5 for live production)");
-assertTest(abs($cAfter - ($cBefore + 850)) <= 5, "850 Crop added correctly (15% fee cut, approx within 5 for live production)");
+assertTest(abs($cAfter - ($cBefore + 900)) <= 5, "900 Crop added correctly (10% fee cut, approx within 5 for live production)");
 
 // 4. Resource Shipment Tests
 echo "\n4. Smuggler Resource Shipment Tests:\n";
