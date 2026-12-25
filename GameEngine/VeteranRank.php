@@ -110,7 +110,7 @@ class VeteranRank
                 'css_class'         => 'vet-t1',
                 'upkeep_discount'   => 0.10, // -10% upkeep (10 -> 9)
                 'stat_bonus'        => 0.00, // Tier 1 pure upkeep saving
-                'cost_mult'         => 0.25, // 25% of base unit cost per unit
+                'cost_mult'         => 2.00, // 200% of base unit cost per unit
                 'time_mult'         => 0.40, // 40% of base unit training time per unit
                 'essence_per_batch' => 0,    // 0 World Essence
                 'req_infantry'      => [19 => 10, 12 => 5], // Barracks Lv 10, Blacksmith Lv 5
@@ -123,7 +123,7 @@ class VeteranRank
                 'css_class'         => 'vet-t2',
                 'upkeep_discount'   => 0.15, // -15% upkeep (20 -> 17)
                 'stat_bonus'        => 0.05, // +5% atk/di/dc
-                'cost_mult'         => 0.50, // 50% of base unit cost per unit (from T1->T2)
+                'cost_mult'         => 4.00, // 400% of base unit cost per unit (from T1->T2)
                 'time_mult'         => 0.70, // 70% of base unit training time per unit
                 'essence_per_batch' => 0,
                 'req_infantry'      => [19 => 15, 12 => 10, 13 => 10], // Barracks 15, BS 10, Armoury 10
@@ -136,7 +136,7 @@ class VeteranRank
                 'css_class'         => 'vet-t3',
                 'upkeep_discount'   => 0.20, // -20% upkeep (10 -> 8)
                 'stat_bonus'        => 0.10, // +10% atk/di/dc
-                'cost_mult'         => 0.85, // 85% of base unit cost per unit (from T2->T3)
+                'cost_mult'         => 7.00, // 700% of base unit cost per unit (from T2->T3)
                 'time_mult'         => 1.00, // 100% of base unit training time per unit
                 'essence_per_batch' => 1,    // 1 World Essence per 10 units promoted to T3
                 'req_infantry'      => [19 => 20, 12 => 15, 13 => 15, 37 => 10], // Barracks 20, BS 15, Armoury 15, Hero Mansion 10
