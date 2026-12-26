@@ -1027,9 +1027,8 @@ class VeteranRank
         if (!$db || $toWref <= 0 || $arrivalTime <= 0) {
             return [];
         }
-        $fromSql = ($fromWref > 0) ? "AND (from_wref = " . (int)$fromWref . " OR from_wref = 0)" : '';
         $res = @mysqli_query($db, "SELECT role, owner_uid, payload FROM `" . TB_PREFIX . "veteran_report_logs`
-            WHERE to_wref = " . (int)$toWref . " AND arrival_time = " . (int)$arrivalTime . " {$fromSql} ORDER BY id ASC");
+            WHERE to_wref = " . (int)$toWref . " AND arrival_time = " . (int)$arrivalTime . " ORDER BY id ASC");
         if (!$res) {
             return [];
         }
