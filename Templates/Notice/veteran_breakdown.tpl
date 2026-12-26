@@ -5,7 +5,7 @@
  */
 if (!empty($dataarray) && is_array($dataarray) && file_exists(dirname(__DIR__, 2) . '/GameEngine/VeteranRank.php')) {
     require_once dirname(__DIR__, 2) . '/GameEngine/VeteranRank.php';
-    $vetToWref   = (int)($dataarray[29] ?? 0);
+    $vetToWref   = (int)($message->readingNotice['toWref'] ?? ($dataarray[29] ?? 0));
     $vetFromWref = (int)($dataarray[0] ?? 0);
     $vetTime     = (int)($message->readingNotice['time'] ?? ($_GET['t'] ?? 0));
     if ($vetTime <= 0 && isset($GLOBALS['vetNoticeTime'])) {
