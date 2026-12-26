@@ -37,6 +37,12 @@
  */
 $troops = $technology->getAllUnits($village->wid, true, 1);
 
+require_once __DIR__ . '/../GameEngine/VeteranRank.php';
+$vetVillageMap = VeteranRank::getOwnerVeterans('village', (int)$village->wid);
+if (!empty($vetVillageMap)) {
+    echo '<link rel="stylesheet" href="css/veteran_ranks.css?v=20261225b" type="text/css" />';
+}
+
 /**
  * Cache unit list to avoid repeated calls
  */
@@ -63,18 +69,23 @@ for ($i = 1; $i <= 100; $i++) {
         }
 
         $unitName = $unitNameCache[$i];
+        $vClamped = !empty($vetVillageMap[$i]) ? VeteranRank::clampCounts((int)$troops[$unitKey], $vetVillageMap[$i]) : [1 => 0, 2 => 0, 3 => 0];
+        $vHiTier = $vClamped[3] > 0 ? 3 : ($vClamped[2] > 0 ? 2 : ($vClamped[1] > 0 ? 1 : 0));
+        $vBadges = '';
+        if ($vHiTier > 0) {
+            $vParts = [];
+            if ($vClamped[1] > 0) $vParts[] = '<span style="color:#475569;">★' . $vClamped[1] . '</span>';
+            if ($vClamped[2] > 0) $vParts[] = '<span style="color:#b45309;">★★' . $vClamped[2] . '</span>';
+            if ($vClamped[3] > 0) $vParts[] = '<span style="color:#0284c7;">★★★' . $vClamped[3] . '</span>';
+            $vBadges = ' <small style="font-size:10px;font-weight:bold;">(' . implode(' ', $vParts) . ')</small>';
+        }
 
         echo '
         <tr>
             <td class="ico">
-                <a href="build.php?id=39">
-                    <img
-                        class="unit u' . $i . '"
-                        src="img/x.gif"
-                        alt="' . $unitName . '"
-                        title="' . $unitName . '"
-                    />
-                </a>
+                <a href="build.php?id=39">'
+                    . VeteranRank::renderUnitIcon($i, $vHiTier, $unitName) .
+                '</a>
             </td>
 
             <td class="num">
@@ -82,7 +93,7 @@ for ($i = 1; $i <= 100; $i++) {
             </td>
 
             <td class="un">
-                ' . $unitName . '
+                ' . $unitName . $vBadges . '
             </td>
         </tr>';
 
