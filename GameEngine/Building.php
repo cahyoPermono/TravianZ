@@ -1615,12 +1615,16 @@ class Building {
     }
 
     $demolition = $this->db->finishDemolition($this->vil->wid);
-    $tech = $technology->finishTech();
+    $tech = (isset($technology) && is_object($technology) && method_exists($technology, 'finishTech'))
+        ? $technology->finishTech()
+        : 0;
 
     if ($demolition > 0 || $tech > 0) {
 
         $countPlus2Gold = true;
-        $this->log->goldFinLog($this->vil->wid);
+        if (isset($this->log) && is_object($this->log) && method_exists($this->log, 'goldFinLog')) {
+            $this->log->goldFinLog($this->vil->wid);
+        }
     }
 
     $this->chargeFinishGold($countMasterGold, $countPlus2Gold);
@@ -1630,15 +1634,16 @@ class Building {
     self::recountCP($this->db, $this->vil->wid);
 
     // Recalculate training queues if any military building was finished
-    if (isset($technology) && method_exists($technology, 'recalculateTrainingQueue')) {
+    if (isset($technology) && is_object($technology) && method_exists($technology, 'recalculateTrainingQueue')) {
         $technology->recalculateTrainingQueue($this->vil->wid);
     }
 
-    header('Location: '.(
-        $redirect_url
-            ? $redirect_url
-            : $this->sess->referrer
-    ));
+    $target = $redirect_url ? $redirect_url : ($this->sess->referrer ?? '');
+    if (empty($target) || strpos($target, 'buildingFinish=') !== false) {
+        $target = !empty($_SERVER['PHP_SELF']) ? $_SERVER['PHP_SELF'] : 'dorf2.php';
+    }
+
+    header('Location: ' . $target);
 
     exit;
 }

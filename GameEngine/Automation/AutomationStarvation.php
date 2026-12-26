@@ -142,7 +142,11 @@ trait AutomationStarvation {
             // Deficit calculation
             $starvsec = (abs($cropProd) / 3600);
             $difcrop = ($timedif * $starvsec);
-            $oldcrop = $database->getVillageField($starv['wref'], 'crop');
+            $oldcrop = (float)$database->getVillageField($starv['wref'], 'crop');
+            if ($oldcrop < 0) {
+                $oldcrop = 0;
+                $database->setVillageField($starv['wref'], 'crop', 0);
+            }
 
             // Use granary crop first for consumption.
             if ($oldcrop > 0) {
@@ -453,7 +457,7 @@ trait AutomationStarvation {
         }
         
         $database->modifyResource($starv['wref'], 0, 0, 0, max($newCrop, 0), 1);
-        $database->setVillageField($starv['wref'], ['starv', 'starvupdate'], [$upkeep, $time]);
+        $database->setVillageFields($starv['wref'], ['starv', 'starvupdate'], [$upkeep, $time]);
     }
 
     /**
