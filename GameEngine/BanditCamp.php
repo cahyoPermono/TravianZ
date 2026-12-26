@@ -29,7 +29,7 @@ class BanditCamp {
             return ['status' => 'disabled', 'message' => 'Bandit Camps disabled in config.php'];
         }
 
-        $interval = 21600; // Respawn otomatis sarang bandit setiap 6 jam sekali (21600 detik)
+        $interval = 14400; // Respawn otomatis sarang bandit setiap 4 jam sekali (14400 detik)
         $lockFile = __DIR__ . '/Prevention/bandit_camps.txt';
 
         if (!$force && file_exists($lockFile)) {
