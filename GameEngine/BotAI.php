@@ -264,6 +264,12 @@ class BotAI {
                 $botLogs[] = "Train: " . $trainResult;
             }
 
+            // 6b. Automated Veteran Promotion (Hanya pakai surplus SDA setelah kebutuhan bangunan & pasukan normal)
+            $vetResult = self::processVeteran($bot);
+            if ($vetResult) {
+                $botLogs[] = "Veteran: " . $vetResult;
+            }
+
             // 5. Automated Nusantara Paranormal & Astral Spirits Management (Suku Nusantara)
             $paranormalResult = self::processParanormal($bot);
             if ($paranormalResult) {
@@ -1646,6 +1652,117 @@ class BotAI {
         }
 
         return "Healing queued in " . ($bighospital > 0 ? "Big Hospital" : "Hospital") . ": " . implode(', ', $healedLogs);
+    }
+
+    /**
+     * Smart Veteran Rank promotion for bots:
+     * - Runs AFTER build, expansion, hospital, and normal troop training.
+     * - Keeps a 25% warehouse/granary safety buffer so growth is never stalled.
+     * - Limits to max 2 queued promotions per village and 1 batch (10 units) per tick.
+     * - Prioritizes the bot's largest combat unit stack (T2->T3 if Essence available, else T1->T2, else Normal->T1).
+     */
+    public static function processVeteran(array $bot): ?string {
+        global $database, $technology;
+
+        $uid   = (int)($bot['uid'] ?? 0);
+        $wid   = (int)($bot['wid'] ?? 0);
+        $tribe = (int)($bot['tribe'] ?? 1);
+        if ($uid <= 0 || $wid <= 0 || $tribe <= 0 || $tribe === 4) {
+            return null;
+        }
+
+        require_once __DIR__ . '/VeteranRank.php';
+        VeteranRank::ensureTables();
+
+        // Don't overcrowd the veteran queue (max 2 active entries per village)
+        $queue = VeteranRank::getVillageQueue($wid);
+        if (count($queue) >= 2) {
+            return null;
+        }
+
+        $vInfo = $database->getVillage($wid);
+        if (!$vInfo) {
+            return null;
+        }
+
+        $maxStore = max(800, (float)($vInfo['maxstore'] ?? 800));
+        $maxCrop  = max(800, (float)($vInfo['maxcrop'] ?? 800));
+        $bufRes   = max(4000.0, $maxStore * 0.25);
+        $bufCrop  = max(4000.0, $maxCrop * 0.25);
+
+        $awood = (float)($vInfo['wood'] ?? 0);
+        $aclay = (float)($vInfo['clay'] ?? 0);
+        $airon = (float)($vInfo['iron'] ?? 0);
+        $acrop = (float)($vInfo['crop'] ?? 0);
+
+        // Quick exit if village doesn't even have buffer resources
+        if ($awood < $bufRes || $aclay < $bufRes || $airon < $bufRes || $acrop < $bufCrop) {
+            return null;
+        }
+
+        $eligible = VeteranRank::getEligibleUnitsForTribe($tribe);
+        if (empty($eligible)) {
+            return null;
+        }
+
+        $unitRow = $database->getUnit($wid, false);
+        if (empty($unitRow)) {
+            return null;
+        }
+
+        // Sort eligible units by total count descending (promote main army first)
+        usort($eligible, function ($a, $b) use ($unitRow) {
+            return (int)($unitRow['u' . $b] ?? 0) <=> (int)($unitRow['u' . $a] ?? 0);
+        });
+
+        $batchSize = VeteranRank::BATCH_SIZE;
+        $essence = VeteranRank::getEssenceCount($uid);
+
+        foreach ($eligible as $uId) {
+            $totalCnt = (int)($unitRow['u' . $uId] ?? 0);
+            if ($totalCnt < $batchSize * 2) {
+                continue; // Need at least 20 units for 50% cap >= 10
+            }
+
+            $uClass = VeteranRank::getUnitClass($uId);
+
+            // Try highest feasible tier first: T3 -> T2 -> T1
+            for ($targetTier = 3; $targetTier >= 1; $targetTier--) {
+                $fromTier = $targetTier - 1;
+                $req = VeteranRank::checkBuildingRequirements($wid, $targetTier, $uClass);
+                if (!$req['met']) {
+                    continue;
+                }
+
+                $avail = VeteranRank::getAvailableSourceUnits($wid, $uId, $fromTier);
+                if ($avail < $batchSize) {
+                    continue;
+                }
+
+                $cost = VeteranRank::getPromotionCostAndTime($wid, $uId, $targetTier, $batchSize);
+                if ($cost['essence'] > 0 && $essence < $cost['essence']) {
+                    continue;
+                }
+
+                // Ensure 25% warehouse/granary safety buffer remains AFTER paying promotion cost
+                if (
+                    ($awood - $cost['wood']) < $bufRes ||
+                    ($aclay - $cost['clay']) < $bufRes ||
+                    ($airon - $cost['iron']) < $bufRes ||
+                    ($acrop - $cost['crop']) < $bufCrop
+                ) {
+                    continue;
+                }
+
+                $res = VeteranRank::queuePromotion($uid, $wid, $uId, $targetTier, $batchSize);
+                if (!empty($res['ok'])) {
+                    $uName = is_object($technology) ? $technology->getUnitName($uId) : ('u' . $uId);
+                    return "{$batchSize}x {$uName} -> Tier {$targetTier}";
+                }
+            }
+        }
+
+        return null;
     }
 
     /**
