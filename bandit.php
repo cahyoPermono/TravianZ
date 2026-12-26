@@ -108,83 +108,30 @@ if ($tab === 'history') {
 	<meta http-equiv="imagetoolbar" content="no" />
 	<meta http-equiv="content-type" content="text/html; charset=UTF-8" />
 	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-	<script src="mt-full.js?0faab" type="text/javascript"></script>
+	<script src="mt-full.js?ebe79" type="text/javascript"></script>
 	<script src="unx.js?f4b7h" type="text/javascript"></script>
-	<script src="new.js?0faab" type="text/javascript"></script>
+	<script src="new.js?ebe79" type="text/javascript"></script>
 	<link href="<?php echo GP_LOCATE; ?>lang/en/lang.css?f4b7d" rel="stylesheet" type="text/css" />
-	<link href="<?php echo GP_LOCATE; ?>lang/en/compact.css?v=20261008d" rel="stylesheet" type="text/css" />
-	<link href="css/mobile_engine.css?v=20261009_m2" rel="stylesheet" type="text/css" />
-	<link href="<?php echo GP_LOCATE; ?>travian.css?v=20261008d" rel="stylesheet" type="text/css" />
+	<link href="<?php echo GP_LOCATE; ?>lang/en/compact.css?v=20261023c" rel="stylesheet" type="text/css" />
+	<link href="<?php echo GP_LOCATE; ?>travian.css?v=20261023c" rel="stylesheet" type="text/css" />
+	<link href="<?php echo GP_LOCATE; ?>lang/en/lang.css?e21d2" rel="stylesheet" type="text/css" />
+	<link href="css/mobile_engine.css?v=20261023c" rel="stylesheet" type="text/css" />
 	<script type="text/javascript">
 		window.addEvent('domready', start);
 	</script>
 	<style type="text/css">
-		/* PAGE-LEVEL LAYOUT FIXES: Prevent footer collision and enable smooth scrolling */
-		html, body {
-			height: auto !important;
-			min-height: 100% !important;
-			overflow-y: auto !important;
+		/* Native Travian build wrapper (identical to veteran.php & build.php) */
+		#build.bandit-page {
+			padding: 46px 25px 24px;
+			width: 502px;
+			box-sizing: content-box;
 		}
-
-		.wrapper {
-			height: auto !important;
-			min-height: 100% !important;
-			position: relative !important;
-			padding-bottom: 20px !important;
-		}
-
-		/* Footer must sit naturally below #mid and never cover content */
-		div#footer {
-			position: static !important;
-			bottom: auto !important;
-			clear: both !important;
-			margin-top: 30px !important;
-			padding-bottom: 25px !important;
-			width: 100% !important;
-		}
-
-		.footer-stopper {
-			display: none !important;
-		}
-
-		/* STRICT TRAVIAN GRID & SCROLLABLE CONTENT COLUMN */
-		@media screen and (min-width: 861px) {
-			div#side_info {
-				padding-top: 42px !important;
+		@media screen and (max-width: 860px) {
+			#build.bandit-page {
+				width: 100% !important;
+				padding: 12px 10px 24px !important;
+				box-sizing: border-box !important;
 			}
-		}
-		div#content.statistics,
-		div#content.bandit_camps,
-		div.bandit_camps {
-			width: 502px !important;
-			padding: 38px 25px 50px !important;
-			float: left !important;
-			box-sizing: content-box !important;
-			min-height: 480px !important;
-			max-height: calc(100vh - 195px) !important;
-			overflow-y: auto !important;
-			overflow-x: hidden !important;
-			position: relative !important;
-		}
-
-		/* Sleek Parchment Custom Scrollbar */
-		div#content.bandit_camps::-webkit-scrollbar,
-		div#content.statistics::-webkit-scrollbar {
-			width: 7px;
-		}
-		div#content.bandit_camps::-webkit-scrollbar-track,
-		div#content.statistics::-webkit-scrollbar-track {
-			background: #f1ebd8;
-			border-radius: 4px;
-		}
-		div#content.bandit_camps::-webkit-scrollbar-thumb,
-		div#content.statistics::-webkit-scrollbar-thumb {
-			background: #b5a485;
-			border-radius: 4px;
-		}
-		div#content.bandit_camps::-webkit-scrollbar-thumb:hover,
-		div#content.statistics::-webkit-scrollbar-thumb:hover {
-			background: #877555;
 		}
 
 		/* HEADER BANNER */
@@ -321,29 +268,33 @@ if ($tab === 'history') {
 		.pve-card-top {
 			display: flex;
 			justify-content: space-between;
-			align-items: center;
+			align-items: flex-start;
+			gap: 8px;
 			border-bottom: 1px solid #ede7d8;
-			padding-bottom: 4px;
-			margin-bottom: 6px;
+			padding-bottom: 5px;
+			margin-bottom: 7px;
 		}
 		.pve-title-group {
 			display: flex;
-			align-items: center;
+			flex-wrap: wrap;
+			align-items: baseline;
 			gap: 5px;
-			overflow: hidden;
-			text-overflow: ellipsis;
-			white-space: nowrap;
+			min-width: 0;
+			flex: 1 1 auto;
 		}
 		.pve-title {
 			font-size: 13px;
 			font-weight: bold;
 			color: #2c3e50;
+			line-height: 1.3;
 		}
 		.pve-coords {
 			font-size: 11px;
 			color: #2980b9;
 			text-decoration: none;
 			font-weight: bold;
+			white-space: nowrap;
+			flex-shrink: 0;
 		}
 		.pve-coords:hover {
 			text-decoration: underline;
@@ -356,6 +307,7 @@ if ($tab === 'history') {
 			border-radius: 3px;
 			text-transform: uppercase;
 			white-space: nowrap;
+			flex-shrink: 0;
 		}
 		.badge-tier-1 { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
 		.badge-tier-2 { background: #d1ecf1; color: #0c5460; border: 1px solid #bee5eb; }
@@ -415,23 +367,37 @@ if ($tab === 'history') {
 			color: #333;
 		}
 
-		/* ACTIONS ROW */
+		/* ACTIONS ROW (Full card width so all 4 buttons stay crisp on 1 line) */
 		.pve-actions-strip {
 			display: flex;
-			justify-content: flex-end;
+			flex-wrap: wrap;
+			justify-content: space-between;
 			align-items: center;
 			gap: 6px;
-			margin-top: 4px;
+			margin: 0 0 7px 0;
+		}
+		.btn-pve-raid,
+		.btn-pve-sim,
+		.btn-pve-rally,
+		.btn-pve-expedition,
+		.btn-pve-map {
+			display: inline-flex;
+			align-items: center;
+			justify-content: center;
+			gap: 4px;
+			white-space: nowrap;
+			flex: 1 1 auto;
+			padding: 5px 8px;
+			border-radius: 4px;
+			font-weight: bold;
+			font-size: 10.5px;
+			line-height: 1.2;
+			text-decoration: none !important;
+			text-align: center;
 		}
 		.btn-pve-raid {
-			display: inline-block;
 			background: #c0392b;
 			color: #ffffff !important;
-			padding: 3px 10px;
-			border-radius: 3px;
-			font-weight: bold;
-			font-size: 11px;
-			text-decoration: none !important;
 			box-shadow: 0 1px 3px rgba(0,0,0,0.2);
 			border: 1px solid #a93226;
 		}
@@ -439,62 +405,37 @@ if ($tab === 'history') {
 			background: #962d22;
 		}
 		.btn-pve-sim {
-			display: inline-block;
 			background: #2980b9;
 			color: #ffffff !important;
-			padding: 3px 8px;
-			border-radius: 3px;
-			font-weight: bold;
-			font-size: 10px;
-			text-decoration: none !important;
 			border: 1px solid #1f618d;
 			box-shadow: 0 1px 3px rgba(0,0,0,0.15);
-			transition: background 0.15s ease, transform 0.1s ease;
 		}
 		.btn-pve-sim:hover {
 			background: #1f618d;
 			color: #ffffff !important;
 		}
 		.btn-pve-rally {
-			display: inline-block;
 			background: #e67e22;
 			color: #ffffff !important;
-			padding: 3px 8px;
-			border-radius: 3px;
-			font-weight: bold;
-			font-size: 10px;
-			text-decoration: none !important;
 			border: 1px solid #d35400;
 		}
 		.btn-pve-rally:hover {
 			background: #d35400;
 		}
 		.btn-pve-expedition {
-			display: inline-block;
 			background: #4f46e5;
 			color: #ffffff !important;
-			padding: 3px 8px;
-			border-radius: 3px;
-			font-weight: bold;
-			font-size: 10px;
-			text-decoration: none !important;
 			border: 1px solid #4338ca;
 			box-shadow: 0 1px 3px rgba(79, 70, 229, 0.25);
-			transition: background 0.15s ease;
 		}
 		.btn-pve-expedition:hover {
 			background: #4338ca;
 		}
 		.btn-pve-map {
-			display: inline-block;
 			background: #f4efe2;
 			color: #554426 !important;
-			padding: 3px 8px;
-			border-radius: 3px;
-			font-size: 10px;
-			font-weight: bold;
-			text-decoration: none !important;
 			border: 1px solid #d3c7ab;
+			flex: 0 1 auto;
 		}
 		.btn-pve-map:hover {
 			background: #e8dfcd;
@@ -621,7 +562,8 @@ if ($tab === 'history') {
 <?php include("Templates/header.tpl"); ?>
 <div id="mid">
 <?php include("Templates/menu.tpl"); ?>
-	<div id="content" class="statistics bandit_camps">
+	<div id="content" class="build">
+		<div id="build" class="gid19 bandit-page">
 
 		<!-- HERO HEADER -->
 		<div class="pve-hero-header">
@@ -776,23 +718,23 @@ if ($tab === 'history') {
 									<?php echo ((int)$camp['cur_hp'] > 0 ? 'Siap Diserang' : 'Tumbang'); ?>
 								</span>
 							</div>
-
-							<!-- Action Buttons Right on the Card Body -->
-							<div class="pve-actions-strip">
-								<a class="btn-pve-map" href="karte.php?d=<?php echo $camp['wref']; ?>&c=<?php echo $mapCheck; ?>">🗺️ Peta</a>
-								<?php if (!empty($guardsList) && (int)$camp['cur_hp'] > 0) { ?>
-									<a class="btn-pve-sim" href="<?php echo $simUrl; ?>" target="_blank" title="Simulasi pertempuran melawan penjaga sarang ini di Combat Simulator">🧮 Kalkulator</a>
-								<?php } ?>
-								<?php if ($village->resarray['f39'] > 0) { ?>
-									<a class="btn-pve-raid" href="a2b.php?s=2&z=<?php echo $camp['wref']; ?>&c=4">⚔️ Serbu / Jarah</a>
-								<?php } else { ?>
-									<a class="btn-pve-rally" href="build.php?id=39" title="Klik untuk membangun Titik Temu di desa ini">🏛️ Bangun Titik Temu</a>
-								<?php } ?>
-								<?php if ((int)$camp['tier'] >= 3 && (int)$camp['cur_hp'] > 0) { ?>
-									<a class="btn-pve-expedition" href="expedition.php?camp=<?php echo $camp['id']; ?>" title="Buka / Gabung ke Forward Camp ekspedisi aliansi">🛡️ Ekspedisi Co-op</a>
-								<?php } ?>
-							</div>
 						</div>
+					</div>
+
+					<!-- Action Buttons Full-Width Strip -->
+					<div class="pve-actions-strip">
+						<a class="btn-pve-map" href="karte.php?d=<?php echo $camp['wref']; ?>&c=<?php echo $mapCheck; ?>">🗺️ Peta</a>
+						<?php if (!empty($guardsList) && (int)$camp['cur_hp'] > 0) { ?>
+							<a class="btn-pve-sim" href="<?php echo $simUrl; ?>" target="_blank" title="Simulasi pertempuran melawan penjaga sarang ini di Combat Simulator">🧮 Kalkulator</a>
+						<?php } ?>
+						<?php if ($village->resarray['f39'] > 0) { ?>
+							<a class="btn-pve-raid" href="a2b.php?s=2&z=<?php echo $camp['wref']; ?>&c=4">⚔️ Serbu / Jarah</a>
+						<?php } else { ?>
+							<a class="btn-pve-rally" href="build.php?id=39" title="Klik untuk membangun Titik Temu di desa ini">🏛️ Bangun Titik Temu</a>
+						<?php } ?>
+						<?php if ((int)$camp['tier'] >= 3 && (int)$camp['cur_hp'] > 0) { ?>
+							<a class="btn-pve-expedition" href="expedition.php?camp=<?php echo $camp['id']; ?>" title="Buka / Gabung ke Forward Camp ekspedisi aliansi">🛡️ Ekspedisi Co-op</a>
+						<?php } ?>
 					</div>
 
 					<!-- Loot Strip (4 Resources) -->
@@ -858,8 +800,10 @@ if ($tab === 'history') {
 			</div>
 		<?php } ?>
 
+		</div>
 	</div>
 
+	<br /><br /><br /><br />
 	<div id="side_info">
 		<?php
 		include("Templates/multivillage.tpl");
