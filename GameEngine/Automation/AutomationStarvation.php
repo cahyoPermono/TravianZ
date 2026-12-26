@@ -303,7 +303,68 @@ trait AutomationStarvation {
 
         if ($recipientUid > 5) {
             $ally = (int)$database->getUserField($recipientUid, 'alliance', 0);
-            $database->addNotice($recipientUid, (int)$starv['wref'], $ally, 29, $topic, $data, $time);
+            $wrefId = (int)$starv['wref'];
+            $windowStart = $time - 1800; // Gabungkan laporan kelaparan dalam 30 menit terakhir agar tidak spam
+
+            $existing = null;
+            if (!empty($database->dblink)) {
+                $resEx = @mysqli_query(
+                    $database->dblink,
+                    "SELECT id, data FROM `" . TB_PREFIX . "ndata`
+                     WHERE uid = {$recipientUid} AND toWref = {$wrefId} AND ntype = 29 AND del = 0 AND `time` >= {$windowStart}
+                     ORDER BY id DESC LIMIT 1"
+                );
+                if ($resEx && ($rowEx = mysqli_fetch_assoc($resEx))) {
+                    $existing = $rowEx;
+                }
+            }
+
+            if ($existing) {
+                parse_str((string)$existing['data'], $oldData);
+                $oldTotal = (int)($oldData['total'] ?? 0);
+                $newTotal = $oldTotal + $totalKilledUnits;
+                $newHero  = (!empty($oldData['hero']) || $heroDied) ? 1 : 0;
+
+                // Merge unit counts
+                $mergedUnits = [];
+                if (!empty($oldData['units'])) {
+                    foreach (explode(',', (string)$oldData['units']) as $pair) {
+                        $kv = explode(':', $pair);
+                        if (count($kv) === 2 && (int)$kv[0] > 0) {
+                            $mergedUnits[(int)$kv[0]] = ($mergedUnits[(int)$kv[0]] ?? 0) + (int)$kv[1];
+                        }
+                    }
+                }
+                foreach ($unitParts as $pair) {
+                    $kv = explode(':', $pair);
+                    if (count($kv) === 2 && (int)$kv[0] > 0) {
+                        $mergedUnits[(int)$kv[0]] = ($mergedUnits[(int)$kv[0]] ?? 0) + (int)$kv[1];
+                    }
+                }
+                $mergedParts = [];
+                foreach ($mergedUnits as $uIdx => $uQty) {
+                    if ($uQty > 0) {
+                        $mergedParts[] = $uIdx . ':' . $uQty;
+                    }
+                }
+
+                $newTopic = mysqli_real_escape_string($database->dblink, 'Pasukan mati kelaparan di ' . (string)$vname . ' (-' . $newTotal . ')');
+                $newDataStr = mysqli_real_escape_string($database->dblink, http_build_query([
+                    'wref'  => $wrefId,
+                    'vname' => (string)$vname,
+                    'type'  => (int)$type,
+                    'total' => $newTotal,
+                    'hero'  => $newHero,
+                    'units' => implode(',', $mergedParts),
+                ]));
+                $exId = (int)$existing['id'];
+                @mysqli_query(
+                    $database->dblink,
+                    "UPDATE `" . TB_PREFIX . "ndata` SET topic = '{$newTopic}', data = '{$newDataStr}', `time` = {$time}, viewed = 0 WHERE id = {$exId} LIMIT 1"
+                );
+            } else {
+                $database->addNotice($recipientUid, $wrefId, $ally, 29, $topic, $data, $time);
+            }
         }
     }
 
