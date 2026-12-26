@@ -130,13 +130,18 @@ trait AutomationStarvation {
         $type = $troopData['type'];
         $subtype = $troopData['subtype'];
 
+        $cropProd = $database->getCropProdstarv($starv['wref'], false) - $upkeep;
+        if ($cropProd >= 0) {
+            $database->setVillageFields($starv['wref'], ['starv', 'starvupdate'], [0, 0]);
+            return;
+        }
+
         if ($starv['starvupdate'] <= 0) {
             $database->setVillageField($starv['wref'], 'starvupdate', $time);
             $timedif = 0;
         } else {
             $timedif = max(0, $time - $starv['starvupdate']);
         }
-        $cropProd = $database->getCropProdstarv($starv['wref']) - $starv['starv'];
         
         if($cropProd < 0){
             // Deficit calculation
