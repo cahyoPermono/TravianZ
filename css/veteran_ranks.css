@@ -476,8 +476,11 @@ table.vet-unit-table td.vet-col-action {
     border: 1px solid #d4a34f;
     border-radius: 6px;
     background: #fffdf7;
-    padding: 8px 10px;
+    padding: 8px;
     font-size: 11px;
+    box-sizing: border-box;
+    max-width: 100%;
+    overflow: hidden;
 }
 .vet-report-title {
     font-weight: bold;
@@ -487,14 +490,17 @@ table.vet-unit-table td.vet-col-action {
 }
 .vet-report-table {
     width: 100%;
+    table-layout: fixed;
     border-collapse: collapse;
-    margin-bottom: 6px;
+    margin-bottom: 4px;
 }
 .vet-report-table th,
 .vet-report-table td {
     border: 1px solid #e5dcc8;
-    padding: 4px 6px;
+    padding: 4px 3px;
     text-align: center;
+    font-size: 10.5px;
+    word-wrap: break-word;
 }
 .vet-report-table th {
     background: #f5efe2;

@@ -15,9 +15,9 @@ if (!empty($dataarray) && is_array($dataarray) && file_exists(dirname(__DIR__, 2
         ? VeteranRank::getReportLogs($vetToWref, $vetFromWref, $vetTime)
         : [];
     if (!empty($vetLogs)) {
-        echo '<link rel="stylesheet" href="css/veteran_ranks.css?v=20261225b" type="text/css" />';
+        echo '<link rel="stylesheet" href="css/veteran_ranks.css?v=20261225c" type="text/css" />';
         echo '<div class="vet-report-box">';
-        echo '<div class="vet-report-title">🎖️ Rincian Pasukan &amp; Korban Veteran (Normal mati duluan)</div>';
+        echo '<div class="vet-report-title">🎖️ Rincian Pasukan &amp; Korban Veteran <span style="font-weight:normal;font-size:10px;color:#64748b;">(Ikut / Mati • Normal mati duluan)</span></div>';
 
         $roleLabels = [
             'attacker'      => '⚔️ Penyerang',
@@ -27,14 +27,14 @@ if (!empty($dataarray) && is_array($dataarray) && file_exists(dirname(__DIR__, 2
 
         foreach ($vetLogs as $log) {
             $roleLabel = $roleLabels[$log['role']] ?? htmlspecialchars($log['role']);
-            echo '<div style="font-weight:bold; margin:4px 0 2px; color:#334155;">' . $roleLabel . '</div>';
+            echo '<div style="font-weight:bold; margin:4px 0 3px; color:#334155;">' . $roleLabel . '</div>';
             echo '<table class="vet-report-table">';
             echo '<thead><tr>'
-                . '<th style="text-align:left;">Unit</th>'
-                . '<th>Normal (Ikut / Mati)</th>'
-                . '<th>★ Veteran (Ikut / Mati)</th>'
-                . '<th>★★ Elite (Ikut / Mati)</th>'
-                . '<th>★★★ Champion (Ikut / Mati)</th>'
+                . '<th style="text-align:left; width:36%;">Unit</th>'
+                . '<th style="width:16%;">Normal</th>'
+                . '<th style="width:16%; color:#475569;">★</th>'
+                . '<th style="width:16%; color:#b45309;">★★</th>'
+                . '<th style="width:16%; color:#0369a1;">★★★</th>'
                 . '</tr></thead><tbody>';
 
             foreach ($log['data'] as $uId => $bd) {
@@ -45,9 +45,11 @@ if (!empty($dataarray) && is_array($dataarray) && file_exists(dirname(__DIR__, 2
                 $hiTier = ($sent['t3'] ?? 0) > 0 ? 3 : (($sent['t2'] ?? 0) > 0 ? 2 : (($sent['t1'] ?? 0) > 0 ? 1 : 0));
 
                 echo '<tr>';
-                echo '<td style="text-align:left; white-space:nowrap;">'
-                    . VeteranRank::renderUnitIcon($uId, $hiTier, $uName) . ' ' . htmlspecialchars($uName)
-                    . '</td>';
+                echo '<td style="text-align:left;">'
+                    . '<div style="display:flex;align-items:center;gap:5px;">'
+                    . VeteranRank::renderUnitIcon($uId, $hiTier, $uName)
+                    . '<span style="line-height:1.2;">' . htmlspecialchars($uName) . '</span>'
+                    . '</div></td>';
 
                 foreach (['n', 't1', 't2', 't3'] as $k) {
                     $s = (int)($sent[$k] ?? 0);
