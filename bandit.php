@@ -148,6 +148,11 @@ if ($tab === 'history') {
 		}
 
 		/* STRICT TRAVIAN GRID & SCROLLABLE CONTENT COLUMN */
+		@media screen and (min-width: 861px) {
+			div#side_info {
+				padding-top: 42px !important;
+			}
+		}
 		div#content.statistics,
 		div#content.bandit_camps,
 		div.bandit_camps {
