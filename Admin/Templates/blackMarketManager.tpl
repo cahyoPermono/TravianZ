@@ -7,19 +7,17 @@ $bmMsg = '';
 $bmMsgType = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'save_bm_fee') {
-    if (function_exists('csrf_verify') && !csrf_verify()) {
-        $bmMsg = 'Token keamanan (CSRF) tidak valid. Silakan muat ulang halaman.';
-        $bmMsgType = 'error';
+    if (function_exists('csrf_verify')) {
+        csrf_verify();
+    }
+    $newFee = isset($_POST['launder_fee_percent']) ? (int)$_POST['launder_fee_percent'] : BlackMarket::LAUNDER_FEE_PERCENT;
+    $newFee = max(0, min(99, $newFee));
+    if (BlackMarket::setLaunderFeePercent($newFee)) {
+        $bmMsg = "Biaya konversi (pencucian sumber daya) Pasar Gelap berhasil diubah menjadi {$newFee}% (pemain menerima " . (100 - $newFee) . "%).";
+        $bmMsgType = 'success';
     } else {
-        $newFee = isset($_POST['launder_fee_percent']) ? (int)$_POST['launder_fee_percent'] : BlackMarket::LAUNDER_FEE_PERCENT;
-        $newFee = max(0, min(99, $newFee));
-        if (BlackMarket::setLaunderFeePercent($newFee)) {
-            $bmMsg = "Biaya konversi (pencucian sumber daya) Pasar Gelap berhasil diubah menjadi {$newFee}% (pemain menerima " . (100 - $newFee) . "%).";
-            $bmMsgType = 'success';
-        } else {
-            $bmMsg = 'Gagal menyimpan pengaturan ke database.';
-            $bmMsgType = 'error';
-        }
+        $bmMsg = 'Gagal menyimpan pengaturan ke database.';
+        $bmMsgType = 'error';
     }
 }
 
