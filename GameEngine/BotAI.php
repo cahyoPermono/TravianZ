@@ -5389,7 +5389,7 @@ class BotAI {
         }
 
         $enforcements = $database->query_return("
-            SELECT e.*, v.name as vname, v.owner as ally_uid, v.crop, v.pop,
+            SELECT e.*, v.name as vname, v.owner as ally_uid, v.crop, v.pop, v.starv,
                    u.username as ally_username
             FROM " . TB_PREFIX . "enforcement e
             JOIN " . TB_PREFIX . "vdata v ON e.vref = v.wref
@@ -5430,13 +5430,39 @@ class BotAI {
             }
 
             // 2. Cek apakah gandum desa teman minus (stok gandum < 0 ATAU produksi gandum bersih < 0)
+            // CATATAN: $database->getCropProdstarv() mengembalikan produksi KOTOR (gross),
+            // sehingga wajib dikurangi konsumsi (populasi + upkeep seluruh pasukan di desa tersebut).
             $storedCrop = (float)($row['crop'] ?? 0);
             $netCrop = null;
             $isCropNegative = ($storedCrop < 0);
 
             if (!$isCropNegative && method_exists($database, 'getCropProdstarv')) {
-                $netCrop = (float)$database->getCropProdstarv($targetWref);
+                global $technology;
+                $grossCrop = (float)$database->getCropProdstarv($targetWref, false);
+
+                // Pastikan $technology tersedia saat berjalan dengan koneksi DB asli
+                if ((!isset($technology) || !is_object($technology)) && isset($database->dblink) && $database->dblink) {
+                    $techFile = __DIR__ . '/Technology.php';
+                    if (file_exists($techFile)) {
+                        include_once $techFile;
+                        if (class_exists('Technology')) {
+                            $technology = new Technology();
+                        }
+                    }
+                }
+
+                if (isset($technology) && is_object($technology) && method_exists($technology, 'getAllUnits') && method_exists($technology, 'getUpkeep')) {
+                    $unitArrays = $technology->getAllUnits($targetWref, false, 0, false);
+                    $villageUpkeep = (float)($row['pop'] ?? 0) + (float)$technology->getUpkeep($unitArrays, 0, $targetWref);
+                    $netCrop = $grossCrop - $villageUpkeep;
+                } else {
+                    $netCrop = $grossCrop;
+                }
+
                 if ($netCrop < 0) {
+                    $isCropNegative = true;
+                } elseif ((float)($row['starv'] ?? 0) > 0 && $grossCrop < (float)$row['starv']) {
+                    $netCrop = $grossCrop - (float)$row['starv'];
                     $isCropNegative = true;
                 }
             }

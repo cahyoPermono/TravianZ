@@ -158,4 +158,63 @@ $res = BotAI::processAllianceDefenseRecall($bot);
 assertTrue($res !== null && strpos($res, 'prod: -80/jam') !== false, "Should recall when net crop production is negative and attack ended");
 assertEqual([4], $database->deletedEnforcements, "Should delete enforcement row 4");
 
+// Test 5: Real TravianZ gross crop + upkeep (Black_Steppe scenario: gross +129, pop 200, troop upkeep 973 => net -1044)
+class MockTechnologyRecall {
+    public $upkeeps = [];
+    public function getAllUnits($wref, $inVillageOnly = false, $mode = 0, $useCache = true) {
+        return ['wref' => $wref];
+    }
+    public function getUpkeep($unitArrays, $type = 0, $vid = 0) {
+        return $this->upkeeps[$vid] ?? 0;
+    }
+}
+
+global $technology;
+$database = new MockDatabaseRecall();
+$technology = new MockTechnologyRecall();
+$database->enforcements = [[
+    'id' => 5, 'vref' => 206, 'from' => 101, 'ally_uid' => 55,
+    'ally_username' => 'Uldin', 'vname' => 'Black_Steppe', 'crop' => 0, 'pop' => 200, 'starv' => 0,
+    'u1' => 50, 'u2' => 0, 'u3' => 0, 'u4' => 0, 'u5' => 0,
+    'u6' => 0, 'u7' => 0, 'u8' => 0, 'u9' => 0, 'u10' => 0, 'hero' => 0
+]];
+$database->incomingCounts = [206 => 0];
+$database->netCrops = [206 => 129]; // getCropProdstarv returns GROSS positive crop!
+$technology->upkeeps = [206 => 973]; // pop (200) + upkeep (973) = 1173 => net -1044
+$res = BotAI::processAllianceDefenseRecall($bot);
+assertTrue($res !== null && strpos($res, 'Recall 50 pasukan') !== false, "Should recall when gross crop (129) minus upkeep (1173) is negative (-1044)");
+assertTrue(strpos($res, 'prod: -1044/jam') !== false, "Log message should report net crop deficit (-1044/jam)");
+assertEqual([5], $database->deletedEnforcements, "Should delete enforcement row 5");
+
+// Test 6: Positive gross crop covers pop + troop upkeep -> DO NOT RECALL
+$database = new MockDatabaseRecall();
+$technology = new MockTechnologyRecall();
+$database->enforcements = [[
+    'id' => 6, 'vref' => 207, 'from' => 101, 'ally_uid' => 55,
+    'ally_username' => 'Teman_E', 'vname' => 'Desa Surplus', 'crop' => 100, 'pop' => 50, 'starv' => 0,
+    'u1' => 10, 'u2' => 0, 'u3' => 0, 'u4' => 0, 'u5' => 0,
+    'u6' => 0, 'u7' => 0, 'u8' => 0, 'u9' => 0, 'u10' => 0, 'hero' => 0
+]];
+$database->incomingCounts = [207 => 0];
+$database->netCrops = [207 => 129];
+$technology->upkeeps = [207 => 50]; // 129 - (50 + 50) = +29
+$res = BotAI::processAllianceDefenseRecall($bot);
+assertEqual(null, $res, "Should NOT recall when gross crop covers pop + troop upkeep");
+assertEqual([], $database->deletedEnforcements, "Enforcement must remain when net crop is positive");
+
+// Test 7: Fallback using vdata.starv when $technology is unavailable
+$technology = null;
+$database = new MockDatabaseRecall();
+$database->enforcements = [[
+    'id' => 7, 'vref' => 208, 'from' => 101, 'ally_uid' => 55,
+    'ally_username' => 'Teman_F', 'vname' => 'Desa Starving', 'crop' => 0, 'pop' => 200, 'starv' => 1173,
+    'u1' => 12, 'u2' => 0, 'u3' => 0, 'u4' => 0, 'u5' => 0,
+    'u6' => 0, 'u7' => 0, 'u8' => 0, 'u9' => 0, 'u10' => 0, 'hero' => 0
+]];
+$database->incomingCounts = [208 => 0];
+$database->netCrops = [208 => 129];
+$res = BotAI::processAllianceDefenseRecall($bot);
+assertTrue($res !== null && strpos($res, 'prod: -1044/jam') !== false, "Should recall via starv fallback when gross crop < starv");
+assertEqual([7], $database->deletedEnforcements, "Should delete enforcement row 7");
+
 echo "PASS BotAllianceDefenseRecallTest passed successfully!\n";
